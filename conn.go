@@ -8,6 +8,7 @@ import (
     "fmt"
     "google.golang.org/protobuf/proto"
     "github.com/polymorfa/hypermeow"
+    "github.com/polymorfa/hypermeow/appstate"
     "github.com/polymorfa/hypermeow/types"
     "github.com/polymorfa/hypermeow/types/events"
     "io/ioutil"
@@ -300,6 +301,19 @@ conn["SetGroupAnnounce"] = func(jid string, announce bool) any {
     if err != nil { return Throw(env, err) }
     return nil
 }; p["SetGroupAnnounce"] = "jid, announce"
+
+conn["SetProfileName"] = func(name string) any {
+    err := Cli.SendAppState(ctx, appstate.BuildSettingPushName(name))
+    if err != nil { return Throw(env, err) }
+    return nil
+}; p["SetProfileName"] = "name"
+
+conn["SetProfilePicture"] = func(image string) any {
+    if Cli.Store.ID == nil { return Throw(env, fmt.Errorf("belum login")) }
+    id, err := Cli.SetGroupPhoto(ctx, types.JID{}, Atob(image))
+    if err != nil { return Throw(env, err) }
+    return id
+}; p["SetProfilePicture"] = "image"
 
 conn["SetGroupDescription"] = func(jid string, description string) any {
     Jid,err := types.ParseJID(jid)
