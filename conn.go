@@ -403,6 +403,7 @@ conn["SendAudioSticker"] = func(jid string, sticker string, audio string, second
         StickerSentTS: proto.Int64(time.Now().UnixMilli()),
         DirectPath: &upS.DirectPath,
         FileLength: &upS.FileLength,
+        MediaKeyTimestamp: proto.Int64(time.Now().Unix()),
         Audio: &waE2E.StickerMessage_AudioMessage{
             AudioMessage: &waProto.AudioMessage{
                 URL: &upA.URL,
@@ -413,23 +414,24 @@ conn["SendAudioSticker"] = func(jid string, sticker string, audio string, second
                 FileLength: &upA.FileLength,
                 Seconds: proto.Uint32(uint32(seconds)),
                 DirectPath: &upA.DirectPath,
+                MediaKeyTimestamp: proto.Int64(time.Now().Unix()),
+                ContextInfo: &waProto.ContextInfo{ MediaDomainInfo: &waE2E.MediaDomainInfo{ MediaKeyDomain: waE2E.MediaKeyDomain_MEDIA_KEY_DOMAIN_E2EE.Enum(), E2EeMediaKey: upA.MediaKey } },
             },
         },
     }
-    var ci *waProto.ContextInfo
+    ci := &waProto.ContextInfo{ MediaDomainInfo: &waE2E.MediaDomainInfo{ MediaKeyDomain: waE2E.MediaKeyDomain_MEDIA_KEY_DOMAIN_E2EE.Enum(), E2EeMediaKey: upS.MediaKey } }
     if stanzaID != "" {
         var qm *waProto.Message
         if quoted != nil {
             var q *waProto.Message
             if json.Unmarshal([]byte(jsonBersih(ToJson(quoted))), &q) == nil { qm = q }
         }
-        ci = &waProto.ContextInfo{ StanzaID: &stanzaID, Participant: &participant, QuotedMessage: qm }
+        ci.StanzaID = &stanzaID
+        ci.Participant = &participant
+        ci.QuotedMessage = qm
     }
-    if mention != "" {
-        if ci == nil { ci = &waProto.ContextInfo{} }
-        ci.MentionedJID = []string{mention}
-    }
-    if ci != nil { stik.ContextInfo = ci }
+    if mention != "" { ci.MentionedJID = []string{mention} }
+    stik.ContextInfo = ci
     ok, err := c.RelayMessage(Jid.String(), &waProto.Message{
         AudioStickerMessage: &waProto.FutureProofMessage{
             Message: &waProto.Message{ StickerMessage: stik },
