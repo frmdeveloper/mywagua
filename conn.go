@@ -16,6 +16,7 @@ import (
     "os/exec"
     "path/filepath"
     "regexp"
+    "runtime"
     "strings"
     "sync"
     "time"
@@ -464,6 +465,17 @@ conn["SetGroupWallpaper"] = func(jid string, image string) any {
     if err != nil { return Throw(env, err) }
     return Res(ok)
 }; p["SetGroupWallpaper"] = "jid, image"
+conn["MemStats"] = func() any {
+    var ms runtime.MemStats
+    runtime.ReadMemStats(&ms)
+    return Res(J{
+        "sys": ms.Sys,
+        "heapAlloc": ms.HeapAlloc,
+        "heapInuse": ms.HeapInuse,
+        "heapSys": ms.HeapSys,
+        "stackInuse": ms.StackInuse,
+    })
+}; p["MemStats"] = ""
 
 
 conn["MarkRead"] = func(ids any, timestamp int64, chat string, sender string) any {
