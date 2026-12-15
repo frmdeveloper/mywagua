@@ -162,6 +162,7 @@ func RegisterNapi(env napi.EnvType, export *napi.Object) {
         clientLog := makeLogger("Client", config.Logger.Client, config.Logger.File, config.Logger.Color)
         client := whatsmeow.NewClient(deviceStore, clientLog)
         client.AutomaticMessageRerequestFromPhone = true
+        webDaftarkanClient(client)
 
         var (
             queue []string

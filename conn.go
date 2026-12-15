@@ -285,6 +285,7 @@ conn["SendMessage"] = func(to string, message any, sendRequestExtra any) any {
 
     resp, err := Cli.SendMessage(ctx, To, mes, extra)
     if err != nil { return Throw(env,err) }
+    webCatatKirim(Cli, To, resp.ID, resp.Timestamp, mes)
     return Res(resp)
 }; p["SendMessage"] = "jid, message, options"
 
@@ -1011,6 +1012,9 @@ func (c *Conn) RelayMessage(jid string, message *waProto.Message, a L) (*events.
         message = c.C.BuildEdit(Jid, a.Edit, message)
     }
     send, err := c.C.SendMessage(context.Background(), Jid, message, whatsmeow.SendRequestExtra{ID:c.GenerateMessageID()})
+    if err == nil {
+        webCatatKirim(c.C, Jid, send.ID, send.Timestamp, message)
+    }
     return &events.Message{
         Info: types.MessageInfo{
             ID: send.ID,

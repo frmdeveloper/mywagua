@@ -5,7 +5,7 @@
 
 ### *Whatsmeow tapi Node.js, njir parah*
 
-<sub>[hypermeow](https://github.com/polymorfa/hypermeow) (fork whatsmeow, Go) → N-API → JavaScript · sqlite / postgres · voice call · escape hatch</sub>
+<sub>[hypermeow](https://github.com/polymorfa/hypermeow) (fork whatsmeow, Go) → N-API → JavaScript · sqlite / postgres · voice call · web UI bawaan · escape hatch</sub>
 
 </div>
 
@@ -706,6 +706,102 @@ conn.SetForceActiveDeliveryReceipts(true)
 conn.SetMaxParallelRetryReceiptHandling(4)
 conn.MarkNotDirty(name, timestamp)
 ```
+
+---
+
+## 🌐 Web UI bawaan — WhatsApp Web versi gua
+
+Selain jadi bridge buat bot, mywagua sekarang punya **panel web WhatsApp** yang nempel langsung
+di dalam `main.node` (Go `net/http` + satu file HTML vanilla yang di-embed, nol request eksternal).
+Bot jalan seperti biasa, panelnya ikut hidup di proses yang sama. Tampilannya ngikutin WhatsApp
+Android: tab **Chat / Grup / Pembaruan / Akun**, bubble hijau, wallpaper, mode gelap, animasi di
+mana-mana.
+
+### Fiturnya apa aja
+
+- **Multi-akun**: ganti akun dari tab Akun, tiap akun datanya kepisah rapi di sqlite sendiri
+- **Chat & grup**: daftar chat realtime (websocket), badge belum dibaca, pencarian, kontak,
+  indikator mengetik/online, centang kirim/dibaca, sinkron riwayat per chat dari HP utama
+- **Kirim-kiriman**: teks, foto/video/dokumen + caption, voice note (rekam mic / berkas),
+  balas pesan usap-kanan (quote), tag `@orang` bisa dipencet jadi profil, klik kutipan
+  langsung scroll ke pesan aslinya
+- **Status**: lihat status orang (viewer + progress), posting status teks berwarna / foto / video,
+  tombol **Tandai telah dilihat** yang beneran ngirim tanda dilihat ke pengirimnya,
+  lingkaran status hijau → abu-abu kalo udah dilihat
+- **Media on-demand**: media **gak otomatis diunduh** biar hemat penyimpanan — bubble jadi
+  placeholder + tombol unduh, baru diunduh pas dipencet. Di Pengaturan > Penggunaan data ada
+  switch unduh otomatis per tipe: Foto / Video / Stiker / Audio
+- **Pengaturan**: edit profil (foto, nama, tentang — beneran keganti di WhatsApp-nya),
+  tampilan (tema Sistem/Terang/Gelap, wallpaper + pratinjau, ukuran teks per px buat semua teks),
+  bahasa (Indonesia / English / Basa Jawa), notifikasi browser, penggunaan data + bersihkan cache
+- **Printilan pesan**: stiker transparan, stiker bersuara ada tombol play di pojok, pesan dihapus
+  dikasih penanda lingkaran merah, "grup ini disebut" jadi bubble reply status yang bisa dipencet,
+  polling/lokasi/kontak/acara/undangan grup tampil sebagai kartu
+
+### Nyalain panelnya
+
+Panelnya **mati secara default**. Nyalain lewat environment variable — dan catet baik-baik:
+variabelnya harus ada di **environ proses beneran**, bukan cuma di file `.env` yang dibaca
+`process.loadEnvFile()` (itu gak nyampe ke Go `os.Getenv`). Kalo pake pm2, export dulu baru
+`pm2 restart --update-env`.
+
+| Variabel | Isinya |
+|---|---|
+| `MYWAGUA_WEB_PORT` | Port panel, mis. `3100`. Kosong = panel mati |
+| `MYWAGUA_WEB_BIND` | Alamat bind, mis. IP tailnet/VPN lu. Jangan `0.0.0.0` kecuali lu tau risikonya |
+| `MYWAGUA_WEB_DEVICE` | Daftar nomor akun yang boleh masuk panel, pisah koma, format internasional tanpa `+` |
+| `MYWAGUA_WEB_DB` | Path file sqlite panel (riwayat chat/status/cache) |
+| `MYWAGUA_WEB_TOKEN` | Token login panel. Wajib, bikin yang panjang dan acak |
+
+```bash
+export MYWAGUA_WEB_PORT=3100
+export MYWAGUA_WEB_BIND=100.x.x.x
+export MYWAGUA_WEB_DEVICE=628xxxxxxxxxx,628yyyyyyyyyy
+export MYWAGUA_WEB_DB=/path/ke/web.db
+export MYWAGUA_WEB_TOKEN=token-acak-panjang-punya-lu
+node index.js
+```
+
+### ⚠️ Keamanan, baca dulu njir
+
+- Panel ini bisa **baca dan kirim pesan sebagai akun lu**. Anggap aja setara HP lu yang kebuka.
+- Bind ke jaringan privat aja (Tailscale/VPN/LAN rumah), **jangan** expose ke internet publik.
+- `MYWAGUA_WEB_DEVICE` isi **nomor persis** akun lu sendiri. Nilai `*` / `all` / `semua` / kosong
+  berarti **semua sesi yang hidup ikut masuk panel** — termasuk akun titipan/jadibot orang lain
+  kalo ada. Itu fitur, bukan bug, tapi mikir dulu sebelum pake.
+- Token jangan di-commit, jangan ditempel di chat, jangan dipakai ulang dari password lain.
+- Riwayat yang tampil cuma yang tertangkap sejak panel pertama nyala (plus sinkron per chat);
+  bukan sulap yang bisa narik seluruh isi HP.
+
+---
+
+## 🔨 Build sendiri
+
+Butuh **Go** (modul ini Go 1.26+) dan **Node.js** + header Node (folder `node-include/`,
+gak ikut ke-commit karena gede — ambil dari distribusi Node versi yang lu pake, atau arahin
+`CGO_CFLAGS` ke folder include Node lu).
+
+```bash
+CGO_CFLAGS="-I$PWD/node-include -I$PWD/node-include/node" \
+  go build -buildmode=c-shared -o main.node .
+```
+
+Hasilnya `main.node`, tinggal di-`require` dari JavaScript kayak biasa.
+
+### Susunan proyek
+
+| Path | Isinya |
+|---|---|
+| `main.go` | Pintu N-API: bikin client, antrean event JSON, eval Go dari JS |
+| `conn.go` | Peta method `Sends` — kirim pesan/media, grup, profil, dll |
+| `web.go` + `webui/index.html` | Panel web: server, API, capture pesan/status, frontend satu file |
+| `index.js` / `message.js` / `simple.js` | Lapisan JavaScript buat bot |
+| `napi-go/` | Jembatan N-API (vendor, credits di bawah) |
+| `third_party/hypermeow/` | Fork whatsmeow yang di-vendor + patch lokal |
+| `node-include/` | Header Node buat build (lokal, gak di-commit) |
+
+Lisensi: kode mywagua ikut lisensi repo ini; hypermeow/whatsmeow dan napi-go tetap milik
+author aslinya masing-masing (lihat foldernya).
 
 ---
 

@@ -2,3 +2,12 @@
 node_modules
 package-lock.json
 frm
+
+node-include/
+*.pre-*
+*.bak*
+.env
+.env.*
+*.db
+*.db-*
+main.node*
