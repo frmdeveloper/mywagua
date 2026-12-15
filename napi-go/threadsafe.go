@@ -180,10 +180,7 @@ func CreateThreadsafeFunction(env EnvType, jsFunc Callback, finalizeCallback Thr
 	}
 	tsfnWrapper.goCallbackHandle = cgo.NewHandle(callbackData)
 
-	var finalizeCbPtr C.napi_finalize
-	if finalizeCallback != nil {
-		finalizeCbPtr = C.napi_finalize(C.finalizeThreadsafeFunctionCallback)
-	}
+	finalizeCbPtr := C.napi_finalize(C.finalizeThreadsafeFunctionCallback)
 
 	var cTsfn napi.ThreadsafeFunction
 	status := napi.Status(C.napi_create_threadsafe_function(
@@ -247,7 +244,7 @@ func (tsfn *ThreadsafeFunction) Call(data any, mode ThreadsafeFunctionCallMode) 
 
 	status := napi.CallThreadsafeFunction(
 		tsfn.tsfn,
-		// unsafe.Pointer(dataHandle), // Pass the handle as data
+		unsafe.Pointer(dataHandle),
 		mode,
 	)
 	if err := status.ToError(); err != nil {

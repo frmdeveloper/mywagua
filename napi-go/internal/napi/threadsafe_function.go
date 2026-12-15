@@ -36,10 +36,10 @@ func CreateThreadsafeFunction(env Env, fn, asyncResource, asyncResourceName Valu
 	return result, status
 }
 
-func CallThreadsafeFunction(fn ThreadsafeFunction, mode ThreadsafeFunctionCallMode) Status {
+func CallThreadsafeFunction(fn ThreadsafeFunction, data unsafe.Pointer, mode ThreadsafeFunctionCallMode) Status {
 	return Status(C.napi_call_threadsafe_function(
 		C.napi_threadsafe_function(fn),
-		nil,
+		data,
 		C.napi_threadsafe_function_call_mode(mode),
 	))
 }

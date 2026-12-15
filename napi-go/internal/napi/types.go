@@ -8,15 +8,6 @@ import "unsafe"
 // Function pointer type for add-on provided function that allow the user to schedule a group of calls to Node-APIs in response to a garbage collection event, after the garbage collection cycle has completed. These function pointers can be used with node_api_post_finalizer.
 type Finalize func(env Env, finalizeData, finalizeHint unsafe.Pointer)
 
-// Finalizer as a C-compatible function pointer type
-type Finalizer func(env C.napi_env, finalizeData, finalizeHint unsafe.Pointer)
-
-func FinalizeToFinalizer(fn Finalize) Finalizer {
-	return func(env C.napi_env, finalizeData, finalizeHint unsafe.Pointer) {
-		fn(Env(env), finalizeData, finalizeHint)
-	}
-}
-
 type Reference struct {
 	Ref unsafe.Pointer
 }
@@ -72,14 +63,16 @@ func GetReferenceValue(env Env, ref Reference) (Value, Status) {
 // Wrap function to use the Finalizer type internally
 func Wrap(env Env, jsObject Value, nativeObject unsafe.Pointer, finalize Finalize, finalizeHint unsafe.Pointer) Status {
 	var result Reference
+	finalizeCb, hint, handle := prepareFinalize(finalize, finalizeHint)
 	status := Status(C.napi_wrap(
 		C.napi_env(env),
 		C.napi_value(jsObject),
 		nativeObject,
-		C.napi_finalize(unsafe.Pointer(&finalize)),
-		finalizeHint,
+		finalizeCb,
+		hint,
 		(*C.napi_ref)(unsafe.Pointer(&result)),
 	))
+	releaseFinalize(handle, status)
 	return status
 }
 

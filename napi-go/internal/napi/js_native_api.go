@@ -336,14 +336,15 @@ func GetInstanceData(env Env) (any, Status) {
 
 func CreateExternal(env Env, data unsafe.Pointer, finalize Finalize, finalizeHint unsafe.Pointer) (Value, Status) {
 	var result Value
-	finalizer := FinalizeToFinalizer(finalize)
+	finalizeCb, hint, handle := prepareFinalize(finalize, finalizeHint)
 	status := Status(C.napi_create_external(
 		C.napi_env(env),
 		data,
-		C.napi_finalize(unsafe.Pointer(&finalizer)),
-		finalizeHint,
+		finalizeCb,
+		hint,
 		(*C.napi_value)(unsafe.Pointer(&result)),
 	))
+	releaseFinalize(handle, status)
 	return result, status
 }
 
@@ -806,15 +807,16 @@ func GetArrayBufferInfo(env Env, value Value) (*byte, int, Status) {
 
 func CreateExternalArrayBuffer(env Env, data unsafe.Pointer, length int, finalize Finalize, finalizeHint unsafe.Pointer) (Value, Status) {
 	var result Value
-	finalizer := FinalizeToFinalizer(finalize)
+	finalizeCb, hint, handle := prepareFinalize(finalize, finalizeHint)
 	status := Status(C.napi_create_external_arraybuffer(
 		C.napi_env(env),
 		data,
 		C.size_t(length),
-		C.napi_finalize(unsafe.Pointer(&finalizer)),
-		finalizeHint,
+		finalizeCb,
+		hint,
 		(*C.napi_value)(unsafe.Pointer(&result)),
 	))
+	releaseFinalize(handle, status)
 	return result, status
 }
 
