@@ -272,10 +272,20 @@ Panel previews with sample data:
 <p align="center">
   <img src="assets/panel-desktop.png" width="100%" alt="Web panel on desktop, chatting with Rifki Mekanik">
   <br>
-  <em>Desktop (16:9): chat list and conversation</em>
+  <em>Desktop (16:9): replying to a status</em>
 </p>
 
 <table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/panel-status-viewer.png" width="72%" alt="Status viewer on mobile, Rifki Mekanik status photo with caption">
+      <br><em>Mobile (9:16): status viewer</em>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/panel-mobile-reply-status.png" width="72%" alt="Private chat replying to a status, with status quote thumbnail">
+      <br><em>Mobile (9:16): reply to status</em>
+    </td>
+  </tr>
   <tr>
     <td align="center" width="50%">
       <img src="assets/panel-mobile.png" width="72%" alt="Chat list on mobile with Rifki Mekanik and FRM Chan">
@@ -294,16 +304,6 @@ Panel previews with sample data:
     <td align="center" width="50%">
       <img src="assets/panel-status.png" width="72%" alt="Status page on mobile with viewed and not viewed sections">
       <br><em>Mobile (9:16): status</em>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="assets/panel-status-viewer.png" width="72%" alt="Status viewer on mobile, Rifki Mekanik status photo with caption">
-      <br><em>Mobile (9:16): status viewer</em>
-    </td>
-    <td align="center" width="50%">
-      <img src="assets/panel-mobile-reply-status.png" width="72%" alt="Private chat replying to a status, with status quote thumbnail">
-      <br><em>Mobile (9:16): reply to status</em>
     </td>
   </tr>
   <tr>
