@@ -2,17 +2,33 @@
 
 mywagua is a WhatsApp bridge for Node.js. It is written in Go and built as a
 native Node.js addon (a `.node` file). A Node.js program loads it and can then
-send and receive WhatsApp messages.
+connect WhatsApp accounts, receive messages and events, and send messages.
 
-mywagua also has a built-in web panel. The panel looks like WhatsApp Web and
-runs inside the same process. It is off by default. You turn it on with
-environment variables (see below).
+mywagua also has a built-in web panel. The panel looks and works like
+WhatsApp Web and runs inside the same process as your bot. It is off by
+default. You turn it on with environment variables.
+
+## Table of contents
+
+- [Features](#features)
+- [Requirements](#requirements)
+- [Install from source](#install-from-source)
+- [Use it in Node.js](#use-it-in-nodejs)
+- [Web panel](#web-panel)
+- [Configuration](#configuration)
+- [Data files](#data-files)
+- [Update](#update)
+- [Troubleshooting](#troubleshooting)
+- [Project layout](#project-layout)
+- [Development](#development)
+- [Credits](#credits)
+- [License](#license)
 
 ## Features
 
 ### Bridge
 
-- Connect one or more WhatsApp accounts.
+- Connect one or more WhatsApp accounts in one process.
 - Send text, photos, videos, audio, voice notes, stickers, and documents.
 - Receive messages and events as JSON.
 - Reply to a message with a quote.
@@ -25,12 +41,13 @@ environment variables (see below).
 - Tabs for chats, groups, status updates, and accounts.
 - Switch between your own accounts.
 - Read and send messages, with live updates.
-- Swipe a message to reply to it.
+- Swipe a message to reply to it. Click a quoted message to scroll to the
+  original message.
 - Send photos, videos, documents, and voice notes.
 - View and post status updates.
 - Mark all status updates as seen. The senders can see that you saw them.
-- Click a name, a photo, or an `@mention` to open that person's profile.
-- Click a quoted message to scroll to the original message.
+- Click a name, a profile photo, or an `@mention` to open that person's
+  profile.
 - Settings for theme, wallpaper, text size, language, and notifications.
 - Three languages: Indonesian, English, and Javanese.
 - Edit your own profile photo, name, and about text.
@@ -40,28 +57,91 @@ environment variables (see below).
 - Deleted messages keep their text and get a red marker.
 - Animations on tabs, pages, menus, and new messages.
 
-## Build
+## Requirements
 
-You need Go and the Node.js header files.
+| Tool | Version |
+| --- | --- |
+| Go | 1.26 or newer (see `go.mod`) |
+| Node.js | A current LTS release |
+| C compiler | `gcc` or `clang` (the build uses cgo) |
+| OS | Linux |
+
+You also need the Node.js header files (`node_api.h` and friends) so the C
+compiler can build the addon. Many systems already have them. If the build
+says it cannot find `node_api.h`, install the headers first, for example:
 
 ```bash
-CGO_CFLAGS="-I$HOME/mywagua-build/node-include -I$HOME/mywagua-build/node-include/node" \
+# Debian / Ubuntu
+sudo apt install nodejs-dev build-essential
+
+# or download the headers for your Node.js version
+npx node-gyp install
+```
+
+## Install from source
+
+Clone the repository and build the addon:
+
+```bash
+git clone https://github.com/frmdeveloper/mywagua.git
+cd mywagua
+go build -buildmode=c-shared -o main.node .
+```
+
+This creates `main.node` in the project folder. Keep it next to the
+JavaScript files (`index.js` loads `./main.node`).
+
+If the compiler cannot find the Node.js headers, point it at them with
+`CGO_CFLAGS`. Adjust the path to where your headers are:
+
+```bash
+CGO_CFLAGS="-I/path/to/node-include -I/path/to/node-include/node" \
   go build -buildmode=c-shared -o main.node .
 ```
 
-This makes `main.node`. Put it next to the JavaScript files that load it.
+Notes:
 
-## Turn on the web panel
+- The build needs network access the first time, so Go can download the
+  modules listed in `go.mod`. After that, the module cache is reused.
+- `package.json` also has a `build` script that runs the same `go build`
+  command, and a `postinstall` script that builds the addon when the package
+  is installed with npm.
+- The output is a native binary for your machine. Build it on the same kind
+  of machine (same OS and CPU) where you will run it.
 
-The panel is off by default. Set these environment variables in the
-environment of the Node.js process, then start or restart the process.
+## Use it in Node.js
+
+The package is an ES module. The entry point is `index.js`, which exports a
+`Container` and a `makeClient` helper:
+
+```js
+import { Container, makeClient } from "./index.js"
+
+const container = Container("sqlite3", "file:mywagua.db")
+const device = container.GetFirstDevice() || container.PutDevice()
+const client = makeClient(device)
+```
+
+The container stores the paired devices (sessions). With no arguments it
+uses a SQLite file named `mywagua.db` in the working folder. See `index.js`
+and `simple.js` in this repository for the full API surface: pairing,
+sending messages, and handling incoming events.
+
+Keep the session database safe. Anyone who has it can use the paired
+WhatsApp accounts. Never commit it to git.
+
+## Web panel
+
+The panel is off by default. To turn it on, set the environment variables
+below in the environment of the Node.js process, then start or restart the
+process.
 
 | Variable | What it does |
 | --- | --- |
 | `MYWAGUA_WEB_PORT` | Port for the panel, for example `3100`. |
 | `MYWAGUA_WEB_BIND` | Address to listen on. Use a private address, for example your Tailscale IP. |
 | `MYWAGUA_WEB_DEVICE` | Which accounts the panel may show. See the warning below. |
-| `MYWAGUA_WEB_DB` | Path of the panel database file, for example `/home/you/wa33/web.db`. |
+| `MYWAGUA_WEB_DB` | Path of the panel database file, for example `/home/you/bot/web.db`. |
 | `MYWAGUA_WEB_TOKEN` | Secret token for logging in to the panel. |
 
 Example:
@@ -70,26 +150,38 @@ Example:
 export MYWAGUA_WEB_PORT=3100
 export MYWAGUA_WEB_BIND=100.x.x.x
 export MYWAGUA_WEB_DEVICE=628xxxxxxxxxx
-export MYWAGUA_WEB_DB=/home/you/wa33/web.db
-export MYWAGUA_WEB_TOKEN=change-this-to-a-long-secret
+export MYWAGUA_WEB_DB=/home/you/bot/web.db
+export MYWAGUA_WEB_TOKEN=choose-a-long-random-token
+node your-bot.js
 ```
 
-Important: the variables must be in the real environment of the process.
-Reading a `.env` file inside Node.js is not enough, because the Go code reads
-the process environment. If you use pm2, export the variables first, then run
-`pm2 restart <app> --update-env` and `pm2 save`.
-
 Then open `http://<bind-address>:<port>/` in a browser and log in with the
-token.
+token. The first login asks for the token only. After that, the panel shows
+the accounts listed in `MYWAGUA_WEB_DEVICE`.
 
-## Security notes
+### Important: the variables must be in the process environment
 
-- The panel can read and send messages. Treat the token like a password.
-- Do not expose the panel to the public internet. Bind it to a private
-  address, such as a Tailscale IP, or put it behind a trusted proxy.
-- `MYWAGUA_WEB_DEVICE` controls which accounts the panel shows. Write the
-  exact phone numbers of your own accounts, separated by commas, for
-  example `628xxxxxxxxxx,628yyyyyyyyyy`.
+Reading a `.env` file inside Node.js is not enough, because the Go code
+reads the real process environment, not Node.js variables. Export the
+variables in your shell or service file before starting the bot.
+
+If you use pm2, export the variables first, then restart with
+`--update-env` and save:
+
+```bash
+eval "export $(grep ^MYWAGUA_WEB .env | tr '\n' ' ')"
+pm2 restart your-bot --update-env
+pm2 save
+```
+
+### Which accounts the panel shows
+
+`MYWAGUA_WEB_DEVICE` controls which accounts the panel shows. Write the
+exact phone numbers of your own accounts, separated by commas:
+
+```bash
+export MYWAGUA_WEB_DEVICE=628xxxxxxxxxx,628yyyyyyyyyy
+```
 
 > **Warning:** in the current code, `MYWAGUA_WEB_DEVICE=*`, `all`, `semua`,
 > or an empty value means **every live session** is shown in the panel. That
@@ -98,10 +190,94 @@ token.
 > understand this and every session is yours. The safe choice is to list
 > your own numbers one by one.
 
-- Keep the database file and the token out of git.
+### Security notes
+
+- The panel can read and send messages. Treat the token like a password.
+- Do not expose the panel to the public internet. Bind it to a private
+  address, such as a Tailscale IP, or put it behind a trusted proxy.
+- Keep the panel database file and the token out of git.
 - Voice note recording in the browser needs a secure context. On plain
-  `http://` the browser may block the microphone. In that case the panel lets
-  you pick an audio file instead, and it is still sent as a voice note.
+  `http://` the browser may block the microphone. In that case the panel
+  lets you pick an audio file instead, and it is still sent as a voice note.
+
+## Configuration
+
+mywagua itself has no config file. You configure it in two places:
+
+1. In your JavaScript code, when you create the container and the client
+   (storage driver, database path, log level, client options).
+2. With the `MYWAGUA_WEB_*` environment variables, for the web panel only.
+
+Panel settings that you change inside the panel (theme, wallpaper, text
+size, language, auto-download switches) are stored in the browser, not on
+the server. They are per browser.
+
+## Data files
+
+| File | What it holds |
+| --- | --- |
+| Session database (default `mywagua.db`) | Paired WhatsApp devices and keys. |
+| Panel database (`MYWAGUA_WEB_DB`) | Chats, messages, and status updates shown in the panel. |
+| Media cache (next to the panel database) | Media files you downloaded from the panel. |
+
+The panel only stores messages it sees while it is running. Old chat
+history from before the panel was turned on is not loaded on its own. You
+can ask the panel to sync older messages for a chat; the phone must be
+online for that to work.
+
+To save disk space, media is not downloaded automatically. You can clear
+the media cache from the panel settings (data usage page).
+
+## Update
+
+To update to a newer version:
+
+```bash
+cd mywagua
+git pull
+go build -buildmode=c-shared -o main.node .
+```
+
+Then restart your bot process. If you use pm2:
+
+```bash
+pm2 restart your-bot --update-env
+```
+
+Your session database and panel database are not touched by the update.
+Back them up before updating, just in case.
+
+## Troubleshooting
+
+**The panel does not start.**
+Check that all `MYWAGUA_WEB_*` variables are in the real environment of the
+process (see the note above). A `.env` file loaded by Node.js alone does
+not reach the Go code. Also check the bot log for a line saying the panel
+is listening.
+
+**Port already in use.**
+Another program is using `MYWAGUA_WEB_PORT`, or an old copy of the bot is
+still running. Stop the old process or choose a different port.
+
+**No account shows in the panel.**
+`MYWAGUA_WEB_DEVICE` must list the exact phone numbers of paired, connected
+accounts. A wrong number, or an account that is not connected yet, shows
+nothing. Fix the value and restart the process.
+
+**The build cannot find `node_api.h`.**
+Install the Node.js headers (see [Requirements](#requirements)) or set
+`CGO_CFLAGS` to the folder that contains them (see
+[Install from source](#install-from-source)).
+
+**Media shows a download button instead of the photo or video.**
+That is normal. Media is downloaded only when you tap it, to save disk
+space. You can turn on auto-download per type in the panel settings, under
+data usage.
+
+**The microphone does not work in the panel.**
+Browsers only allow microphone access in a secure context (HTTPS or
+localhost). On plain HTTP over a private network it may be blocked. Pick an
+audio file instead; it is sent as a voice note.
 
 ## Project layout
 
@@ -112,11 +288,24 @@ token.
 | `web.go` | Web panel server, API, and message store. |
 | `webmode_patch.go` | Account selection rules for the web panel. |
 | `webui/index.html` | The whole web panel front end in one file. |
-| `index.js`, `message.js`, `simple.js`, `thumbnail.js` | JavaScript side of the bridge. |
-| `third_party/hypermeow` | Vendored WhatsApp library, with local patches. |
+| `index.js` | JavaScript entry point. Loads `main.node`. |
+| `simple.js`, `message.js`, `thumbnail.js` | JavaScript helpers for messages. |
 | `napi-go` | Helper code for the Node.js native API. |
+| `third_party/hypermeow` | Vendored WhatsApp library, with local patches. |
+
+## Development
+
+Run the Go tests with:
+
+```bash
+go test ./...
+```
+
+The web panel front end is a single file, `webui/index.html`. It is embedded
+into the addon at build time, so after editing it you must rebuild
+`main.node` and restart the bot to see the change.
 
 ## License
 
-The vendored library in `third_party/hypermeow` keeps its own license. See
-the license file in that folder.
+The vendored library in `third_party/hypermeow` and the helper code in
+`napi-go` keep their own licenses. See the license files in those folders.
