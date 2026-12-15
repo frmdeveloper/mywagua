@@ -1,12 +1,73 @@
-# mywagua
+<div align="center">
 
-mywagua is a WhatsApp bridge for Node.js. It is written in Go and built as a
-native Node.js addon (a `.node` file). A Node.js program loads it and can then
-connect WhatsApp accounts, receive messages and events, and send messages.
+<img src="assets/bukankahinimy.jpg" width="30%" alt="mywagua">
 
-mywagua also has a built-in web panel. The panel looks and works like
-WhatsApp Web and runs inside the same process as your bot. It is off by
-default. You turn it on with environment variables.
+<h1>mywagua</h1>
+
+<p><strong>A WhatsApp bridge for Node.js, written in Go — with a built-in WhatsApp Web–style panel.</strong></p>
+
+<p>Connect accounts, send and receive messages from your bot,<br>
+then open the panel in a browser and chat like on your phone.</p>
+
+<p>
+  <a href="#install-from-source">Install</a> ·
+  <a href="#use-it-in-nodejs">Use it in Node.js</a> ·
+  <a href="#web-panel">Web panel</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#troubleshooting">Troubleshooting</a>
+</p>
+
+</div>
+
+---
+
+mywagua is built as a native Node.js addon (a `.node` file). A Node.js
+program loads it and can then connect WhatsApp accounts, receive messages
+and events, and send messages.
+
+The web panel looks and works like WhatsApp Web and runs inside the same
+process as your bot. It is off by default. You turn it on with environment
+variables.
+
+## Highlights
+
+| | |
+| --- | --- |
+| 🔌 **Native bridge** | Go core, loaded by Node.js as a `.node` addon. Many accounts in one process. |
+| 💬 **Web panel** | Chats, groups, status, and accounts in the browser, with live updates and animations. |
+| 👥 **Multi-account** | Switch between your own accounts in one panel. |
+| 📸 **Status** | View and post status updates, mark all as seen. |
+| ⬇️ **Media on demand** | Media is not downloaded on its own. Tap to download, or turn on auto-download per type. |
+| 🌍 **Three languages** | Indonesian, English, and Javanese, switchable live. |
+| 🎨 **Make it yours** | Theme, wallpaper with preview, and global text size in px. |
+| ↩️ **Real chat feel** | Swipe to reply, click a quote to jump to the original, click a name or `@mention` for the profile. |
+
+## Screenshots
+
+Panel previews with sample data:
+
+<p align="center">
+  <img src="assets/panel-desktop.png" width="100%" alt="Web panel on desktop with a floating profile window">
+  <br>
+  <em>Desktop: group chat with a floating profile window</em>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="assets/panel-status.png" width="100%" alt="Status tab">
+      <br><em>Status updates</em>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/panel-data.png" width="100%" alt="Data usage settings">
+      <br><em>Auto-download switches per media type</em>
+    </td>
+    <td align="center" width="33%">
+      <img src="assets/panel-display.png" width="100%" alt="Display settings">
+      <br><em>Theme, text size, and wallpaper preview</em>
+    </td>
+  </tr>
+</table>
 
 ## Table of contents
 
@@ -21,7 +82,6 @@ default. You turn it on with environment variables.
 - [Troubleshooting](#troubleshooting)
 - [Project layout](#project-layout)
 - [Development](#development)
-- [Credits](#credits)
 - [License](#license)
 
 ## Features
@@ -127,8 +187,9 @@ uses a SQLite file named `mywagua.db` in the working folder. See `index.js`
 and `simple.js` in this repository for the full API surface: pairing,
 sending messages, and handling incoming events.
 
-Keep the session database safe. Anyone who has it can use the paired
-WhatsApp accounts. Never commit it to git.
+> [!CAUTION]
+> Keep the session database safe. Anyone who has it can use the paired
+> WhatsApp accounts. Never commit it to git.
 
 ## Web panel
 
@@ -161,9 +222,10 @@ the accounts listed in `MYWAGUA_WEB_DEVICE`.
 
 ### Important: the variables must be in the process environment
 
-Reading a `.env` file inside Node.js is not enough, because the Go code
-reads the real process environment, not Node.js variables. Export the
-variables in your shell or service file before starting the bot.
+> [!IMPORTANT]
+> Reading a `.env` file inside Node.js is not enough, because the Go code
+> reads the real process environment, not Node.js variables. Export the
+> variables in your shell or service file before starting the bot.
 
 If you use pm2, export the variables first, then restart with
 `--update-env` and save:
@@ -183,20 +245,21 @@ exact phone numbers of your own accounts, separated by commas:
 export MYWAGUA_WEB_DEVICE=628xxxxxxxxxx,628yyyyyyyyyy
 ```
 
-> **Warning:** in the current code, `MYWAGUA_WEB_DEVICE=*`, `all`, `semua`,
-> or an empty value means **every live session** is shown in the panel. That
-> includes accounts other people paired with the bot. Their chats would be
-> readable and usable from the panel. Only use a wildcard if you fully
-> understand this and every session is yours. The safe choice is to list
-> your own numbers one by one.
+> [!WARNING]
+> In the current code, `MYWAGUA_WEB_DEVICE=*`, `all`, `semua`, or an empty
+> value means **every live session** is shown in the panel. That includes
+> accounts other people paired with the bot. Their chats would be readable
+> and usable from the panel. Only use a wildcard if you fully understand
+> this and every session is yours. The safe choice is to list your own
+> numbers one by one.
 
 ### Security notes
 
-- The panel can read and send messages. Treat the token like a password.
-- Do not expose the panel to the public internet. Bind it to a private
+- 🔑 The panel can read and send messages. Treat the token like a password.
+- 🔒 Do not expose the panel to the public internet. Bind it to a private
   address, such as a Tailscale IP, or put it behind a trusted proxy.
-- Keep the panel database file and the token out of git.
-- Voice note recording in the browser needs a secure context. On plain
+- 🗄️ Keep the panel database file and the token out of git.
+- 🎙️ Voice note recording in the browser needs a secure context. On plain
   `http://` the browser may block the microphone. In that case the panel
   lets you pick an audio file instead, and it is still sent as a voice note.
 
@@ -249,35 +312,59 @@ Back them up before updating, just in case.
 
 ## Troubleshooting
 
-**The panel does not start.**
+<details>
+<summary><strong>The panel does not start</strong></summary>
+
 Check that all `MYWAGUA_WEB_*` variables are in the real environment of the
 process (see the note above). A `.env` file loaded by Node.js alone does
 not reach the Go code. Also check the bot log for a line saying the panel
 is listening.
 
-**Port already in use.**
+</details>
+
+<details>
+<summary><strong>Port already in use</strong></summary>
+
 Another program is using `MYWAGUA_WEB_PORT`, or an old copy of the bot is
 still running. Stop the old process or choose a different port.
 
-**No account shows in the panel.**
+</details>
+
+<details>
+<summary><strong>No account shows in the panel</strong></summary>
+
 `MYWAGUA_WEB_DEVICE` must list the exact phone numbers of paired, connected
 accounts. A wrong number, or an account that is not connected yet, shows
 nothing. Fix the value and restart the process.
 
-**The build cannot find `node_api.h`.**
+</details>
+
+<details>
+<summary><strong>The build cannot find <code>node_api.h</code></strong></summary>
+
 Install the Node.js headers (see [Requirements](#requirements)) or set
 `CGO_CFLAGS` to the folder that contains them (see
 [Install from source](#install-from-source)).
 
-**Media shows a download button instead of the photo or video.**
+</details>
+
+<details>
+<summary><strong>Media shows a download button instead of the photo or video</strong></summary>
+
 That is normal. Media is downloaded only when you tap it, to save disk
 space. You can turn on auto-download per type in the panel settings, under
 data usage.
 
-**The microphone does not work in the panel.**
+</details>
+
+<details>
+<summary><strong>The microphone does not work in the panel</strong></summary>
+
 Browsers only allow microphone access in a secure context (HTTPS or
 localhost). On plain HTTP over a private network it may be blocked. Pick an
 audio file instead; it is sent as a voice note.
+
+</details>
 
 ## Project layout
 
@@ -292,6 +379,7 @@ audio file instead; it is sent as a voice note.
 | `simple.js`, `message.js`, `thumbnail.js` | JavaScript helpers for messages. |
 | `napi-go` | Helper code for the Node.js native API. |
 | `third_party/hypermeow` | Vendored WhatsApp library, with local patches. |
+| `assets/` | Images used in this README. |
 
 ## Development
 
@@ -309,3 +397,14 @@ into the addon at build time, so after editing it you must rebuild
 
 The vendored library in `third_party/hypermeow` and the helper code in
 `napi-go` keep their own licenses. See the license files in those folders.
+
+---
+
+<div align="center">
+
+<p>Made with Go + Node.js ·
+<a href="#install-from-source">Install</a> ·
+<a href="#web-panel">Web panel</a> ·
+<a href="#troubleshooting">Troubleshooting</a></p>
+
+</div>
