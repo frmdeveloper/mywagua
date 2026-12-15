@@ -4,16 +4,16 @@
 
 <h1>mywagua</h1>
 
-<p><strong>A WhatsApp bridge for Node.js, written in Go — with a built-in WhatsApp Web–style panel.</strong></p>
+<p><strong>A WhatsApp bot bridge for Node.js, written in Go.</strong></p>
 
-<p>Connect accounts, send and receive messages from your bot,<br>
-then open the panel in a browser and chat like on your phone.</p>
+<p>Pair accounts, receive messages and events, and send text and media<br>
+from your own Node.js bot. A WhatsApp Web–style chat panel is included below.</p>
 
 <p>
   <a href="#install-from-source">Install</a> ·
-  <a href="#use-it-in-nodejs">Use it in Node.js</a> ·
-  <a href="#web-panel">Web panel</a> ·
-  <a href="#screenshots">Screenshots</a> ·
+  <a href="#example-bot">Example bot</a> ·
+  <a href="#api-notes">API notes</a> ·
+  <a href="#web-chat-panel">Web chat panel</a> ·
   <a href="#troubleshooting">Troubleshooting</a>
 </p>
 
@@ -21,72 +21,41 @@ then open the panel in a browser and chat like on your phone.</p>
 
 ---
 
-mywagua is built as a native Node.js addon (a `.node` file). A Node.js
-program loads it and can then connect WhatsApp accounts, receive messages
-and events, and send messages.
+mywagua is a native Node.js addon (a `.node` file). Your Node.js program
+loads it, connects one or more WhatsApp accounts, and then works like a
+bot: it receives messages and events, and it can send replies, photos,
+videos, voice notes, stickers, and documents.
 
-The web panel looks and works like WhatsApp Web and runs inside the same
-process as your bot. It is off by default. You turn it on with environment
-variables.
+Everything runs in one process. There is no separate WhatsApp service to
+install or keep alive.
 
 ## Highlights
 
 | | |
 | --- | --- |
-| 🔌 **Native bridge** | Go core, loaded by Node.js as a `.node` addon. Many accounts in one process. |
-| 💬 **Web panel** | Chats, groups, status, and accounts in the browser, with live updates and animations. |
-| 👥 **Multi-account** | Switch between your own accounts in one panel. |
-| 📸 **Status** | View and post status updates, mark all as seen. |
-| ⬇️ **Media on demand** | Media is not downloaded on its own. Tap to download, or turn on auto-download per type. |
-| 🌍 **Three languages** | Indonesian, English, and Javanese, switchable live. |
-| 🎨 **Make it yours** | Theme, wallpaper with preview, and global text size in px. |
-| ↩️ **Real chat feel** | Swipe to reply, click a quote to jump to the original, click a name or `@mention` for the profile. |
-
-## Screenshots
-
-Panel previews with sample data:
-
-<p align="center">
-  <img src="assets/panel-desktop.png" width="100%" alt="Web panel on desktop with a floating profile window">
-  <br>
-  <em>Desktop: group chat with a floating profile window</em>
-</p>
-
-<table>
-  <tr>
-    <td align="center" width="33%">
-      <img src="assets/panel-status.png" width="100%" alt="Status tab">
-      <br><em>Status updates</em>
-    </td>
-    <td align="center" width="33%">
-      <img src="assets/panel-data.png" width="100%" alt="Data usage settings">
-      <br><em>Auto-download switches per media type</em>
-    </td>
-    <td align="center" width="33%">
-      <img src="assets/panel-display.png" width="100%" alt="Display settings">
-      <br><em>Theme, text size, and wallpaper preview</em>
-    </td>
-  </tr>
-</table>
+| 🔌 **Native Go bridge** | Go core, loaded by Node.js as a `.node` addon. No browser automation. |
+| 👥 **Multi-account** | Many paired accounts in one process, one client per device. |
+| 🔗 **Easy pairing** | Pair with a phone-number code, then the session is saved. |
+| 📩 **Events as JSON** | Messages, connection, and pairing events through one callback. |
+| 📤 **Send anything** | Text, photo, video, audio, voice note, sticker, and document, with captions and quotes. |
+| 🏷️ **Mentions and profile** | Mention people in groups, set your profile photo and name. |
+| 💬 **Bonus: web chat panel** | A WhatsApp Web–style panel in the same process, off by default. See [below](#web-chat-panel). |
 
 ## Table of contents
 
-- [Features](#features)
+- [Bot features](#bot-features)
 - [Requirements](#requirements)
 - [Install from source](#install-from-source)
 - [Use it in Node.js](#use-it-in-nodejs)
-- [Web panel](#web-panel)
 - [Configuration](#configuration)
 - [Data files](#data-files)
 - [Update](#update)
+- [Web chat panel](#web-chat-panel)
 - [Troubleshooting](#troubleshooting)
 - [Project layout](#project-layout)
 - [Development](#development)
 - [License](#license)
-
-## Features
-
-### Bridge
+## Bot features
 
 - Connect one or more WhatsApp accounts in one process.
 - Send text, photos, videos, audio, voice notes, stickers, and documents.
@@ -95,28 +64,6 @@ Panel previews with sample data:
 - Mention people in groups.
 - Set your own profile photo and profile name.
 - Read group and contact information.
-
-### Web panel
-
-- Tabs for chats, groups, status updates, and accounts.
-- Switch between your own accounts.
-- Read and send messages, with live updates.
-- Swipe a message to reply to it. Click a quoted message to scroll to the
-  original message.
-- Send photos, videos, documents, and voice notes.
-- View and post status updates.
-- Mark all status updates as seen. The senders can see that you saw them.
-- Click a name, a profile photo, or an `@mention` to open that person's
-  profile.
-- Settings for theme, wallpaper, text size, language, and notifications.
-- Three languages: Indonesian, English, and Javanese.
-- Edit your own profile photo, name, and about text.
-- Media is not downloaded on its own. You tap to download it. In the data
-  usage settings you can turn on auto-download for photos, videos, stickers,
-  and audio, one switch for each type.
-- Deleted messages keep their text and get a red marker.
-- Animations on tabs, pages, menus, and new messages.
-
 ## Requirements
 
 | Tool | Version |
@@ -137,7 +84,6 @@ sudo apt install nodejs-dev build-essential
 # or download the headers for your Node.js version
 npx node-gyp install
 ```
-
 ## Install from source
 
 Clone the repository and build the addon:
@@ -168,30 +114,181 @@ Notes:
   is installed with npm.
 - The output is a native binary for your machine. Build it on the same kind
   of machine (same OS and CPU) where you will run it.
-
 ## Use it in Node.js
 
 The package is an ES module. The entry point is `index.js`, which exports a
-`Container` and a `makeClient` helper:
+`Container` and a `makeClient` helper. The container stores the paired
+devices (sessions). With no arguments it uses a SQLite file named
+`mywagua.db` in the working folder.
+
+### Example bot
+
+Save this as `bot.js` next to `index.js`, then run `node bot.js`. On the
+first run it prints a pairing code: open WhatsApp on your phone, go to
+**Linked devices > Link a device > Link with phone number instead**, and
+type the code. After that the session is saved and the next runs connect
+on their own.
 
 ```js
+import { readFileSync } from "fs"
 import { Container, makeClient } from "./index.js"
 
 const container = Container("sqlite3", "file:mywagua.db")
 const device = container.GetFirstDevice() || container.PutDevice()
 const client = makeClient(device)
+
+client.Event(async ({ type, evt }) => {
+    if (type === "*events.Connected") {
+        console.log("Connected as", client.Store().ID)
+    }
+    if (type === "*events.PairSuccess") {
+        console.log("Paired as", evt.ID)
+    }
+    if (type !== "*events.Message") return
+
+    const m = await client.simple(client, evt)
+    if (m.fromMe || !m.text) return
+    console.log(m.pushname, ":", m.text)
+
+    if (m.text === "ping") {
+        await client.sendMessage(m.from, { text: "pong" }, { quoted: evt })
+    }
+    if (m.text === "photo") {
+        await client.sendMessage(m.from, {
+            image: readFileSync("./photo.jpg"),
+            caption: "Here you go",
+        })
+    }
+})
+
+client.Connect()
+
+if (!client.IsLoggedIn()) {
+    const code = client.PairPhone("6281234567890") // your number
+    console.log("Pairing code:", code)
+}
 ```
 
-The container stores the paired devices (sessions). With no arguments it
-uses a SQLite file named `mywagua.db` in the working folder. See `index.js`
-and `simple.js` in this repository for the full API surface: pairing,
-sending messages, and handling incoming events.
+### API notes
+
+Things to know:
+
+- `client.Event(callback)` gives you every event as `{ type, evt }`.
+  Message events have the type `"*events.Message"`.
+- `client.simple(client, evt)` turns a raw message event into a simple
+  object: `m.from` (chat JID), `m.sender`, `m.pushname`, `m.text`,
+  `m.isGroup`, and more.
+- `client.sendMessage(jid, content, options)` sends a message. Content can
+  be `{ text }`, `{ image }`, `{ video }`, `{ audio }`, `{ sticker }`, or
+  `{ document }`. Media can be a `Buffer`, `{ url: "https://..." }`, or
+  `{ url: "./file.jpg" }` for a local file. Add `caption` for media.
+- Pass `{ quoted: evt }` as options to reply with a quote.
+- For more accounts, call `container.PutDevice()` again and make one
+  client per device.
+
+See `index.js`, `message.js`, and `simple.js` in this repository for the
+full API surface.
 
 > [!CAUTION]
 > Keep the session database safe. Anyone who has it can use the paired
 > WhatsApp accounts. Never commit it to git.
+## Configuration
 
-## Web panel
+mywagua itself has no config file. You configure it in two places:
+
+1. In your JavaScript code, when you create the container and the client
+   (storage driver, database path, log level, client options).
+2. With the `MYWAGUA_WEB_*` environment variables, for the web panel only.
+
+Panel settings that you change inside the panel (theme, wallpaper, text
+size, language, auto-download switches) are stored in the browser, not on
+the server. They are per browser.
+## Data files
+
+| File | What it holds |
+| --- | --- |
+| Session database (default `mywagua.db`) | Paired WhatsApp devices and keys. |
+| Panel database (`MYWAGUA_WEB_DB`) | Chats, messages, and status updates shown in the panel. |
+| Media cache (next to the panel database) | Media files you downloaded from the panel. |
+
+The panel only stores messages it sees while it is running. Old chat
+history from before the panel was turned on is not loaded on its own. You
+can ask the panel to sync older messages for a chat; the phone must be
+online for that to work.
+
+To save disk space, media is not downloaded automatically. You can clear
+the media cache from the panel settings (data usage page).
+## Update
+
+To update to a newer version:
+
+```bash
+cd mywagua
+git pull
+go build -buildmode=c-shared -o main.node .
+```
+
+Then restart your bot process. If you use pm2:
+
+```bash
+pm2 restart your-bot --update-env
+```
+
+Your session database and panel database are not touched by the update.
+Back them up before updating, just in case.
+
+---
+
+The bot above is the main thing. Everything below this line is the
+optional web chat panel that ships inside the same addon.
+
+## Web chat panel
+
+### Panel features
+
+- Tabs for chats, groups, status updates, and accounts.
+- Switch between your own accounts.
+- Read and send messages, with live updates.
+- Swipe a message to reply to it. Click a quoted message to scroll to the
+  original message.
+- Send photos, videos, documents, and voice notes.
+- View and post status updates.
+- Mark all status updates as seen. The senders can see that you saw them.
+- Click a name, a profile photo, or an `@mention` to open that person's
+  profile.
+- Settings for theme, wallpaper, text size, language, and notifications.
+- Three languages: Indonesian, English, and Javanese.
+- Edit your own profile photo, name, and about text.
+- Media is not downloaded on its own. You tap to download it. In the data
+  usage settings you can turn on auto-download for photos, videos, stickers,
+  and audio, one switch for each type.
+- Deleted messages keep their text and get a red marker.
+- Animations on tabs, pages, menus, and new messages.
+
+### Screenshots
+
+Panel previews with sample data:
+
+<p align="center">
+  <img src="assets/panel-desktop.png" width="100%" alt="Web panel on desktop, chatting with Rifki Mekanik">
+  <br>
+  <em>Desktop (16:9): chat list and conversation</em>
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/panel-mobile.png" width="72%" alt="Chat list on mobile with Rifki Mekanik and FRM Chan">
+      <br><em>Mobile (9:16): chat list</em>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/panel-mobile-chat.png" width="72%" alt="Conversation with Rifki Mekanik on mobile">
+      <br><em>Mobile (9:16): conversation</em>
+    </td>
+  </tr>
+</table>
+
+### Turn it on
 
 The panel is off by default. To turn it on, set the environment variables
 below in the environment of the Node.js process, then start or restart the
@@ -262,54 +359,6 @@ export MYWAGUA_WEB_DEVICE=628xxxxxxxxxx,628yyyyyyyyyy
 - 🎙️ Voice note recording in the browser needs a secure context. On plain
   `http://` the browser may block the microphone. In that case the panel
   lets you pick an audio file instead, and it is still sent as a voice note.
-
-## Configuration
-
-mywagua itself has no config file. You configure it in two places:
-
-1. In your JavaScript code, when you create the container and the client
-   (storage driver, database path, log level, client options).
-2. With the `MYWAGUA_WEB_*` environment variables, for the web panel only.
-
-Panel settings that you change inside the panel (theme, wallpaper, text
-size, language, auto-download switches) are stored in the browser, not on
-the server. They are per browser.
-
-## Data files
-
-| File | What it holds |
-| --- | --- |
-| Session database (default `mywagua.db`) | Paired WhatsApp devices and keys. |
-| Panel database (`MYWAGUA_WEB_DB`) | Chats, messages, and status updates shown in the panel. |
-| Media cache (next to the panel database) | Media files you downloaded from the panel. |
-
-The panel only stores messages it sees while it is running. Old chat
-history from before the panel was turned on is not loaded on its own. You
-can ask the panel to sync older messages for a chat; the phone must be
-online for that to work.
-
-To save disk space, media is not downloaded automatically. You can clear
-the media cache from the panel settings (data usage page).
-
-## Update
-
-To update to a newer version:
-
-```bash
-cd mywagua
-git pull
-go build -buildmode=c-shared -o main.node .
-```
-
-Then restart your bot process. If you use pm2:
-
-```bash
-pm2 restart your-bot --update-env
-```
-
-Your session database and panel database are not touched by the update.
-Back them up before updating, just in case.
-
 ## Troubleshooting
 
 <details>
@@ -365,7 +414,6 @@ localhost). On plain HTTP over a private network it may be blocked. Pick an
 audio file instead; it is sent as a voice note.
 
 </details>
-
 ## Project layout
 
 | Path | What it is |
@@ -380,7 +428,6 @@ audio file instead; it is sent as a voice note.
 | `napi-go` | Helper code for the Node.js native API. |
 | `third_party/hypermeow` | Vendored WhatsApp library, with local patches. |
 | `assets/` | Images used in this README. |
-
 ## Development
 
 Run the Go tests with:
@@ -392,7 +439,6 @@ go test ./...
 The web panel front end is a single file, `webui/index.html`. It is embedded
 into the addon at build time, so after editing it you must rebuild
 `main.node` and restart the bot to see the change.
-
 ## License
 
 The vendored library in `third_party/hypermeow` and the helper code in
@@ -404,7 +450,8 @@ The vendored library in `third_party/hypermeow` and the helper code in
 
 <p>Made with Go + Node.js ·
 <a href="#install-from-source">Install</a> ·
-<a href="#web-panel">Web panel</a> ·
+<a href="#example-bot">Example bot</a> ·
+<a href="#web-chat-panel">Web chat panel</a> ·
 <a href="#troubleshooting">Troubleshooting</a></p>
 
 </div>
