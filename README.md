@@ -452,7 +452,7 @@ audio file instead; it is sent as a voice note.
 | `index.js` | JavaScript entry point. Loads `main.node`. |
 | `simple.js`, `message.js`, `thumbnail.js` | JavaScript helpers for messages. |
 | `napi-go` | Helper code for the Node.js native API. |
-| `third_party/hypermeow` | Vendored WhatsApp library, with local patches. |
+| `third_party/hypermeow` | Vendored [HyperMeow](https://github.com/wppconnect-team/hypermeow) WhatsApp library (WPPConnect fork), with local patches. |
 | `assets/` | Images used in this README. |
 ## Development
 
@@ -467,7 +467,7 @@ into the addon at build time, so after editing it you must rebuild
 `main.node` and restart the bot to see the change.
 ## License
 
-The vendored library in `third_party/hypermeow` and the helper code in
+The vendored [HyperMeow](https://github.com/wppconnect-team/hypermeow) library in `third_party/hypermeow` and the helper code in
 `napi-go` keep their own licenses. See the license files in those folders.
 
 ---
