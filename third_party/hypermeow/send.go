@@ -34,6 +34,7 @@ import (
 	"github.com/polymorfa/hypermeow/proto/waAICommon"
 	"github.com/polymorfa/hypermeow/proto/waCommon"
 	"github.com/polymorfa/hypermeow/proto/waE2E"
+	"github.com/polymorfa/hypermeow/store"
 	"github.com/polymorfa/hypermeow/types"
 	"github.com/polymorfa/hypermeow/types/events"
 )
@@ -968,6 +969,7 @@ func (cli *Client) sendDM(
 }
 
 func getTypeFromMessage(msg *waE2E.Message) string {
+	msg = events.UnwrapMessage(msg)
 	switch {
 	case msg.ViewOnceMessage != nil:
 		return getTypeFromMessage(msg.ViewOnceMessage.Message)
@@ -988,6 +990,8 @@ func getTypeFromMessage(msg *waE2E.Message) string {
 		return getTypeFromMessage(msg.AssociatedChildMessage.Message)
 	case msg.ReactionMessage != nil, msg.EncReactionMessage != nil:
 		return "reaction"
+	case msg.EventMessage != nil, msg.GetSecretEncryptedMessage().GetSecretEncType() == waE2E.SecretEncryptedMessage_EVENT_EDIT:
+		return "event"
 	case msg.PollCreationMessage != nil, msg.PollUpdateMessage != nil:
 		return "poll"
 	case getMediaTypeFromMessage(msg) != "":
@@ -1000,6 +1004,7 @@ func getTypeFromMessage(msg *waE2E.Message) string {
 }
 
 func getMediaTypeFromMessage(msg *waE2E.Message) string {
+	msg = events.UnwrapMessage(msg)
 	switch {
 	case msg.ViewOnceMessage != nil:
 		return getMediaTypeFromMessage(msg.ViewOnceMessage.Message)
@@ -1065,6 +1070,7 @@ func getMediaTypeFromMessage(msg *waE2E.Message) string {
 // getButtonTypeFromMessage selects relay business metadata after following
 // ephemeral/view-once wrappers, or returns an empty string for other message forms.
 func getButtonTypeFromMessage(msg *waE2E.Message) string {
+	msg = events.UnwrapMessage(msg)
 	switch {
 	case msg.ViewOnceMessage != nil:
 		return getButtonTypeFromMessage(msg.ViewOnceMessage.Message)
@@ -1082,14 +1088,15 @@ func getButtonTypeFromMessage(msg *waE2E.Message) string {
 		return "list"
 	case msg.InteractiveMessage != nil && (msg.InteractiveMessage.GetNativeFlowMessage() != nil || msg.InteractiveMessage.GetCarouselMessage() != nil):
 		return "native_flow"
-	case msg.InteractiveResponseMessage != nil:
-		return "interactive_response"
 	default:
+		// Replies (buttons, list and interactive responses) carry no <biz> type node:
+		// WhatsApp Web never sends one, and the server rejects it with ack 479.
 		return ""
 	}
 }
 
 func buildNativeFlowBizNode(msg *waE2E.Message, nowUnix int64) waBinary.Node {
+	msg = events.UnwrapMessage(msg)
 	name := "mixed"
 	for msg != nil {
 		switch {
@@ -1133,6 +1140,7 @@ unwrapped:
 }
 
 func getButtonAttributes(msg *waE2E.Message) waBinary.Attrs {
+	msg = events.UnwrapMessage(msg)
 	switch {
 	case msg.ViewOnceMessage != nil:
 		return getButtonAttributes(msg.ViewOnceMessage.Message)
@@ -1179,6 +1187,8 @@ func getEditAttribute(msg *waE2E.Message) types.EditAttribute {
 		return types.EditAttributeSenderRevoke
 	case msg.PinInChatMessage != nil:
 		return types.EditAttributePinInChat
+	case msg.GetSecretEncryptedMessage().GetSecretEncType() == waE2E.SecretEncryptedMessage_EVENT_EDIT:
+		return types.EditAttributeMessageEdit
 	}
 	return types.EditAttributeEmpty
 }
@@ -1251,15 +1261,28 @@ func (cli *Client) getMessageContent(
 	if includeIdentity {
 		content = append(content, cli.makeDeviceIdentityNode())
 	}
-	if msgAttrs["type"] == "poll" {
+	payload := events.UnwrapMessage(message)
+	switch msgAttrs["type"] {
+	case "poll":
 		pollType := "creation"
-		if message.PollUpdateMessage != nil {
+		if payload.GetPollUpdateMessage() != nil {
 			pollType = "vote"
 		}
 		content = append(content, waBinary.Node{
 			Tag: "meta",
 			Attrs: waBinary.Attrs{
 				"polltype": pollType,
+			},
+		})
+	case "event":
+		eventType := "creation"
+		if payload.GetSecretEncryptedMessage().GetSecretEncType() == waE2E.SecretEncryptedMessage_EVENT_EDIT {
+			eventType = "edit"
+		}
+		content = append(content, waBinary.Node{
+			Tag: "meta",
+			Attrs: waBinary.Attrs{
+				"event_type": eventType,
 			},
 		})
 	}
@@ -1345,8 +1368,12 @@ func (cli *Client) prepareMessageNode(
 	}
 
 	start = time.Now()
+	encryptCtx := ctx
+	if (to.Server == types.DefaultUserServer || to.Server == types.HiddenUserServer) && !to.IsBot() && cli.pqSignalGates().oneToOne() {
+		encryptCtx = withPQFanout(ctx)
+	}
 	participantNodes, includeIdentity, err := cli.encryptMessageForDevices(
-		ctx, allDevices, id, plaintext, dsmPlaintext, encAttrs,
+		encryptCtx, allDevices, id, plaintext, dsmPlaintext, encAttrs,
 	)
 	timings.PeerEncrypt = time.Since(start)
 	if err != nil {
@@ -1429,6 +1456,8 @@ func (cli *Client) encryptMessageForDevices(
 	encryptionIdentities := make(map[types.JID]types.JID, len(allDevices))
 	sessionAddressToJID := make(map[string]types.JID, len(allDevices))
 	sessionAddresses := make([]string, 0, len(allDevices))
+	pqFanout := isPQFanout(ctx)
+	pqDevices := make(map[types.JID]bool)
 	for _, jid := range allDevices {
 		if jid == ownJID || jid == ownLID {
 			continue
@@ -1447,6 +1476,10 @@ func (cli *Client) encryptMessageForDevices(
 		addr := encryptionIdentity.SignalAddress().String()
 		sessionAddresses = append(sessionAddresses, addr)
 		sessionAddressToJID[addr] = jid
+		if pqFanout && pqEligibleDevice(encryptionIdentity) {
+			pqDevices[jid] = true
+			sessionAddresses = append(sessionAddresses, store.PQSessionAddress(addr))
+		}
 	}
 
 	existingSessions, ctx, err := cli.Store.WithCachedSessions(ctx, sessionAddresses)
@@ -1454,12 +1487,22 @@ func (cli *Client) encryptMessageForDevices(
 		return nil, false, fmt.Errorf("failed to prefetch sessions: %w", err)
 	}
 	var retryDevices []types.JID
+	fetchPQ := false
 	for addr, exists := range existingSessions {
-		if !exists {
-			retryDevices = append(retryDevices, sessionAddressToJID[addr])
+		jid, isDevice := sessionAddressToJID[addr]
+		if exists || !isDevice {
+			continue
 		}
+		if pqDevices[jid] {
+			// WAWebManageE2ESessionsJob counts a classic or a PQ session.
+			if existingSessions[store.PQSessionAddress(addr)] {
+				continue
+			}
+			fetchPQ = true
+		}
+		retryDevices = append(retryDevices, jid)
 	}
-	bundles := cli.fetchPreKeysNoError(ctx, retryDevices)
+	bundles := cli.fetchPreKeysNoErrorPQ(ctx, retryDevices, fetchPQ)
 
 	for _, jid := range allDevices {
 		plaintext := msgPlaintext
@@ -1469,13 +1512,17 @@ func (cli *Client) encryptMessageForDevices(
 		if (jid.User == ownJID.User || jid.User == ownLID.User) && dsmPlaintext != nil {
 			plaintext = dsmPlaintext
 		}
+		deviceCtx := ctx
+		if pqDevices[jid] && usePQSendScope(encryptionIdentities[jid].SignalAddress().String(), bundles[jid], existingSessions) {
+			deviceCtx = store.WithPQSession(ctx)
+		}
 		encrypted, isPreKey, err := cli.encryptMessageForDeviceAndWrap(
-			ctx, plaintext, jid, encryptionIdentities[jid], bundles[jid], encAttrs, existingSessions,
+			deviceCtx, plaintext, jid, encryptionIdentities[jid], bundles[jid], encAttrs, existingSessions,
 		)
 		if err != nil {
 			// TODO return these errors if it's a fatal one (like context cancellation or database)
 			cli.Log.Warnf("Failed to encrypt %s for %s: %v", id, jid, err)
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || errors.Is(err, store.ErrSessionCacheInvalidated) {
 				return nil, false, err
 			}
 			continue
@@ -1528,7 +1575,26 @@ func (cli *Client) encryptMessageForDevice(
 		// per-device encryption to the relay oracle.
 		return cli.shadowRelay.EncryptForDevice(ctx, plaintext, to, bundle, extraAttrs)
 	}
+	var node *waBinary.Node
+	var includeIdentity bool
+	err := cli.Store.WithSessionStateLock(ctx, func(ctx context.Context) (err error) {
+		if err = cli.Store.CheckCachedSession(ctx, store.SignalSessionAddress(ctx, to.SignalAddress().String())); err != nil {
+			return err
+		}
+		node, includeIdentity, err = encryptMessageForDeviceLocked(cli, ctx, plaintext, to, bundle, extraAttrs, existingSessions)
+		return
+	})
+	return node, includeIdentity, err
+}
+
+func encryptMessageForDeviceLocked(
+	cli *Client, ctx context.Context, plaintext []byte, to types.JID, bundle *prekey.Bundle,
+	extraAttrs waBinary.Attrs, existingSessions map[string]bool,
+) (*waBinary.Node, bool, error) {
 	builder := session.NewBuilderFromSignal(cli.Store, to.SignalAddress(), pbSerializer)
+	if !store.IsPQSession(ctx) {
+		bundle = classicBundle(bundle)
+	}
 	if bundle != nil {
 		cli.Log.Debugf("Processing prekey bundle for %s", to)
 		err := builder.ProcessBundle(ctx, bundle)
@@ -1544,7 +1610,7 @@ func (cli *Client) encryptMessageForDevice(
 			return nil, false, fmt.Errorf("failed to process prekey bundle: %w", err)
 		}
 	} else {
-		sessionExists, checked := existingSessions[to.SignalAddress().String()]
+		sessionExists, checked := existingSessions[store.SignalSessionAddress(ctx, to.SignalAddress().String())]
 		if !checked {
 			var err error
 			sessionExists, err = cli.Store.ContainsSession(ctx, to.SignalAddress())
@@ -1569,12 +1635,16 @@ func (cli *Client) encryptMessageForDevice(
 	if ciphertext.Type() == protocol.PREKEY_TYPE {
 		encAttrs["type"] = "pkmsg"
 	}
+	serialized := ciphertext.Serialize()
+	if pqSessionAttr(serialized) {
+		encAttrs["session_type"] = "pq"
+	}
 	maps.Copy(encAttrs, extraAttrs)
 
 	includeDeviceIdentity := encAttrs["type"] == "pkmsg" && cli.MessengerConfig == nil
 	return &waBinary.Node{
 		Tag:     "enc",
 		Attrs:   encAttrs,
-		Content: ciphertext.Serialize(),
+		Content: serialized,
 	}, includeDeviceIdentity, nil
 }

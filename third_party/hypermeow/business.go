@@ -3092,3 +3092,29 @@ func (cli *Client) DeleteBusinessCoverPhoto(ctx context.Context, coverID string)
 	}
 	return nil
 }
+func (cli *Client) SetBusinessName(ctx context.Context, name string, varian int) error {
+	var node waBinary.Node
+	switch varian {
+	case 1:
+		node = waBinary.Node{Tag: "verified_name", Attrs: waBinary.Attrs{"name": name}}
+	case 2:
+		node = buildBusinessProfileMutationNode(waBinary.Node{Tag: "name", Content: []byte(name)})
+	case 3:
+		node = buildBusinessProfileMutationNode(waBinary.Node{Tag: "verified_name", Content: []byte(name)})
+	default:
+		node = buildBusinessProfileMutationNode(waBinary.Node{
+			Tag:   "verified_name",
+			Attrs: waBinary.Attrs{"name": name},
+		})
+	}
+	_, err := cli.sendIQ(ctx, infoQuery{
+		Namespace: "w:biz",
+		Type:      iqSet,
+		To:        types.ServerJID,
+		Content:   []waBinary.Node{node},
+	})
+	if err != nil {
+		return fmt.Errorf("failed to set business name: %w", err)
+	}
+	return nil
+}

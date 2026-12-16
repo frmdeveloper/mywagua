@@ -20,6 +20,11 @@ All notable HyperMeow changes are documented here. HyperMeow uses commit pseudo-
 
 ### Added
 
+- Add `Client.UploadStream` and `Client.UploadEncryptedStream`, which upload media from an `UploadSource` without holding the file in memory. `UploadStream` reads the source twice, to hash and then to upload, and refuses a source that changed in between. Documents whose encrypted length is above 50 MiB go up in WhatsApp Web's chunked form: one request per byte range, then a finalize request with `final_hash`. Only the current chunk is held in memory. Other media go up in one streamed request. On js/wasm, Go's Fetch transport reads each request body into memory before sending it, so there a single request holds the whole encrypted file and only the chunked form bounds memory. Each request has a timeout and a stall watchdog. Failed requests are retried as WhatsApp Web retries them, including its move to the fallback upload host. `FormatUploadURL` and `NewUploadMediaID` build upload URLs and media IDs as WhatsApp Web does. `MediaConnHost` now carries the host's fallback marker, fallback hostname and accepted upload types.
+- Add post-quantum (PQXDH) Signal for 1:1 chats, matching WhatsApp Web. `Client.GetPQSignalGates` supplies the served `pq_keys_upload`, `pq_1on1_message_enabled`, `pq_batch_upload_size` and `pq_max_keys_on_server` values; without it, nothing changes on the wire. When enabled, the client uploads signed ML-KEM-1024 prekeys and a last-resort key, replenishes them on `<pq_count>`, requests PQ bundles for 1:1 chat fanouts to LID devices, keeps PQ sessions beside classic ones (`store.WithPQSession`), marks PQ ciphertexts with `session_type="pq"` and adds `<pqkey>` to 1:1 retry receipts. Groups, sender keys, status, peer and bot messages stay classic. Incoming PQ messages decrypt whenever a matching Kyber key exists. `Client.EnsurePQPreKeys` runs the upload on demand. Shadow, remote-key and Messenger clients stay classic. SQL-backed stores upgrade to schema version 22, which adds `whatsmeow_kyber_pre_keys` and `whatsmeow_kyber_state`; custom stores opt in by implementing `store.KyberPreKeyStore`.
+- Check the server's prekey digest before the third and later retry receipts, as WhatsApp Web does. `Client.ValidatePreKeyDigest` requests the digest, compares the registration ID, signed prekey, listed one-time prekeys and hash (SHA-1, or SHA-256 with the Kyber last-resort key and listed Kyber prekeys), and uploads new prekeys on a mismatch. The retry path runs it in the background, one check at a time.
+- Add call-link guest registration and login with one-call in-memory Signal stores.
+
 - Opt-in concurrent WebSocket connections through `SocketConfig.RaceURLs`, with asynchronous loser cleanup and support for native and JS/WASM builds. See [connection options](README.md#connection-options).
 - `Client.DisablePostConnectPassiveIQ` to skip the post-connect passive/active IQ when the login payload already declares an active connection.
 - Persist hosted (coexistence) pairing as `store.Device.IsHosted` and report it on `events.PairSuccess.IsHosted`. SQL-backed stores upgrade to schema version 20, which adds `whatsmeow_device.is_hosted` (default `false`).
@@ -28,6 +33,17 @@ All notable HyperMeow changes are documented here. HyperMeow uses commit pseudo-
 - Add `UndecryptableMessage.IsHostedUnavailable` for `<unavailable hosted="true"/>`.
 
 ### Fixed
+
+- Stop reading a media upload response after 64 KiB. `Upload`, `UploadReader` and the newsletter uploads return an error for a larger response instead of decoding a body of any size.
+- Keep provider response text out of displayed guest registration errors while retaining explicit diagnostics.
+
+- Bound guest Signal identities, sessions and sender keys before retaining peer data.
+
+- Redact malformed call-link and registration URLs from returned errors, including reflected redirect locations.
+
+- Reject guest registration redirects and bound guest prekey uploads and retained keys.
+
+- Preserve guest identity-reader trust and deletion fences during identity verification.
 
 - Migrate an established hosted PN session when the peer starts sending from its hosted LID. SQL-backed migration uses literal address-prefix ranges so hosted underscores cannot select or delete another account's keys.
 - Use one Signal address for a hosted device 99 when decrypting its messages, sending to it and answering its retry receipts: `<lid>:99@hosted.lid` when the account's LID is known, otherwise `<pn>:99@hosted`. Hosted sessions no longer collide with a regular device 99, and sessions stored under the PN hosted address move to the LID hosted address. `MessageInfo.Sender` still reports hosted senders on the regular servers.
@@ -48,6 +64,7 @@ All notable HyperMeow changes are documented here. HyperMeow uses commit pseudo-
 
 ### Changed
 
+- `MediaConnHost` is no longer comparable, because its new `UploadTypes` field is a slice. Code that compares hosts with `==` or uses them as map keys must compare or key them by `Hostname`.
 - Sync upstream protocol definitions and runtime changes through `c88388f983b4bc43dfd0bcc2b46969fcde82d61f`, including optional group-send permission checks, bot LID sending, unified-session sends, app-state rate-limit backoff, handshake timeout reconnects, video streaming sidecars, verified business names in `GetUserInfo` and dependency updates, while retaining HyperMeow's module path, Signal fork, bounded caches, and strict stanza tag decoding. `ResolveLID` wraps `ErrRecipientNotOnWhatsApp` when the server returns no LID.
 - Require Go 1.26 and select Go 1.27.2 as the preferred toolchain.
 - Add `SendResponse.Chat`, `Client.PreKeysUploaded`, pairing-secret rotation events, rich-response types, and bot root-secret methods on `store.ChatSettingsStore`. SQL-backed stores upgrade to schema version 19.

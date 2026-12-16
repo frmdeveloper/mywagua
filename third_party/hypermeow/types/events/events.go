@@ -295,8 +295,9 @@ const (
 type UnavailableType string
 
 const (
-	UnavailableTypeUnknown  UnavailableType = ""
-	UnavailableTypeViewOnce UnavailableType = "view_once"
+	UnavailableTypeUnknown    UnavailableType = ""
+	UnavailableTypeViewOnce   UnavailableType = "view_once"
+	UnavailableTypeSenderDrop UnavailableType = "sender_drop"
 )
 
 // RemoteMessage is emitted by a client whose Signal keys are remote (see
@@ -369,9 +370,13 @@ type Message struct {
 	IsViewOnceV2Extension bool // True if the message was unwrapped from a ViewOnceMessageV2Extension
 	IsDocumentWithCaption bool // True if the message was unwrapped from a DocumentWithCaptionMessage
 	IsLottieSticker       bool // True if the message was unwrapped from a LottieStickerMessage
+	IsAudioSticker        bool // True if the message was unwrapped from an AudioStickerMessage
+	IsGroupMentioned      bool // True if the message was unwrapped from a GroupMentionedMessage
+	IsBotForwarded        bool // True if the message was unwrapped from a BotForwardedMessage
 	IsBotInvoke           bool // True if the message was unwrapped from a BotInvokeMessage
 	IsEdit                bool // True if the message was unwrapped from an EditedMessage
 	IsAssociatedChild     bool // True if the message was unwrapped from an AssociatedChildMessage; the association stays in MessageContextInfo
+	IsSpoiler             bool // True if the message was unwrapped from a SpoilerMessage
 
 	// If this event was parsed from a WebMessageInfo (i.e. from a history sync or unavailable message request), the source data is here.
 	SourceWebMsg *waWeb.WebMessageInfo
@@ -414,6 +419,10 @@ func (evt *FBMessage) GetArmadillo() *waArmadilloApplication.Armadillo {
 	return nil
 }
 
+func UnwrapMessage(evt *waE2E.Message) *waE2E.Message {
+	return (&Message{RawMessage: evt}).UnwrapRaw().Message
+}
+
 // UnwrapRaw fills the Message, IsEphemeral and IsViewOnce fields based on the raw message in the RawMessage field.
 func (evt *Message) UnwrapRaw() *Message {
 	evt.Message = evt.RawMessage
@@ -427,6 +436,10 @@ func (evt *Message) UnwrapRaw() *Message {
 	if evt.Message.GetBotInvokeMessage().GetMessage() != nil {
 		evt.Message = evt.Message.GetBotInvokeMessage().GetMessage()
 		evt.IsBotInvoke = true
+	}
+	if child := evt.Message.GetGroupStatusMessageV2().GetMessage(); child != nil {
+		evt.Info.IsGroupStatus = evt.Info.Chat.Server == types.GroupServer
+		evt.Message = child
 	}
 	if evt.Message.GetEphemeralMessage().GetMessage() != nil {
 		evt.Message = evt.Message.GetEphemeralMessage().GetMessage()
@@ -456,6 +469,22 @@ func (evt *Message) UnwrapRaw() *Message {
 		evt.IsViewOnce = true
 		evt.IsViewOnceV2 = true
 		evt.IsViewOnceV2Extension = true
+	}
+	if evt.Message.GetSpoilerMessage().GetMessage() != nil {
+		evt.Message = evt.Message.GetSpoilerMessage().GetMessage()
+		evt.IsSpoiler = true
+	}
+	if evt.Message.GetBotForwardedMessage().GetMessage() != nil {
+		evt.Message = evt.Message.GetBotForwardedMessage().GetMessage()
+		evt.IsBotForwarded = true
+	}
+	if evt.Message.GetGroupMentionedMessage().GetMessage() != nil {
+		evt.Message = evt.Message.GetGroupMentionedMessage().GetMessage()
+		evt.IsGroupMentioned = true
+	}
+	if evt.Message.GetAudioStickerMessage().GetMessage() != nil {
+		evt.Message = evt.Message.GetAudioStickerMessage().GetMessage()
+		evt.IsAudioSticker = true
 	}
 	if evt.Message.GetLottieStickerMessage().GetMessage() != nil {
 		evt.Message = evt.Message.GetLottieStickerMessage().GetMessage()
@@ -514,6 +543,8 @@ const (
 // N.B. WhatsApp on Android sends message IDs from newest message to oldest, but WhatsApp on iOS sends them in the opposite order (oldest first).
 type Receipt struct {
 	types.MessageSource
+	// Class preserves the wire receipt class, including status publications.
+	Class      string
 	MessageIDs []types.MessageID
 	Timestamp  time.Time
 	Type       types.ReceiptType

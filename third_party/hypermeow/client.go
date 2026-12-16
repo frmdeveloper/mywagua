@@ -156,9 +156,14 @@ type Client struct {
 	historySyncNonce                atomic.Pointer[string]
 	historySyncNonceSaveLock        sync.Mutex
 
-	uploadPreKeysLock sync.Mutex
-	lastPreKeyUpload  time.Time
-	PreKeysUploaded   *exsync.Event
+	uploadPreKeysLock   sync.Mutex
+	lastPreKeyUpload    time.Time
+	uploadPQPreKeysLock sync.Mutex
+	// pendingPQSet is a PQ SET with an unknown outcome, reused by the next
+	// attempt. Guarded by uploadPQPreKeysLock.
+	pendingPQSet     *pendingPQSet
+	preKeyDigestLock sync.Mutex
+	PreKeysUploaded  *exsync.Event
 
 	mediaConnCache *MediaConn
 	mediaConnLock  sync.RWMutex
@@ -240,6 +245,17 @@ type Client struct {
 	// sessions will be removed on untrusted identity errors, and an events.IdentityChange will be dispatched.
 	// If false, decrypting a message from untrusted devices will fail.
 	AutoTrustIdentity bool
+
+	// GetStatusSessionMode supplies the served status_infra_1_1_session_split
+	// value. Install before Connect; the callback may read a synchronized cache.
+	// Without a callback, explicit status session metadata is honored, but a
+	// separate session is never forced on an unmarked status.
+	GetStatusSessionMode func() types.StatusSessionMode
+
+	// GetPQSignalGates supplies the served post-quantum Signal AB props. A nil
+	// callback keeps Kyber prekey upload and PQ session creation off; incoming
+	// PQ messages still decrypt when a local Kyber key exists.
+	GetPQSignalGates func() PQSignalGates
 
 	// RawNodeHandler, if non-nil, is called for every inbound node
 	// after decoding but before standard dispatch. See [RawNodeHandler].
@@ -1070,7 +1086,9 @@ func (cli *Client) handleFrame(ctx context.Context, data []byte, queue chan *waB
 	// [handleEncryptedMessage]'s own DisabledFeatures.Signal branch
 	// stays as a fallback for direct callers (DangerousInternals,
 	// `<appdata>`).
-	if node.Tag == "message" && cli.DisabledFeatures.Signal {
+	from, hasFrom := node.Attrs["from"].(types.JID)
+	encryptedStatus := node.Tag == "status" && hasFrom && (from == types.StatusBroadcastJID || from.Server == types.GroupServer)
+	if cli.DisabledFeatures.Signal && (node.Tag == "message" || encryptedStatus) {
 		info, err := cli.parseMessageInfo(node)
 		if err != nil {
 			cli.Log.Warnf("Failed to parse message for Signal-disabled handoff: %v", err)
@@ -1191,7 +1209,7 @@ func (cli *Client) defaultNodeHandlers() map[string]nodeHandler {
 	return map[string]nodeHandler{
 		"message":      cli.handleEncryptedMessage,
 		"appdata":      cli.handleEncryptedMessage,
-		"status":       cli.handleEncryptedMessage,
+		"status":       cli.handleStatusMessage,
 		"receipt":      cli.handleReceipt,
 		"call":         cli.handleCallEvent,
 		"chatstate":    cli.handleChatState,

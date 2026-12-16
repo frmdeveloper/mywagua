@@ -19,6 +19,7 @@ import (
 	waBinary "github.com/polymorfa/hypermeow/binary"
 	"github.com/polymorfa/hypermeow/proto/waCommon"
 	waE2E "github.com/polymorfa/hypermeow/proto/waE2E"
+	"github.com/polymorfa/hypermeow/proto/waMsgApplication"
 	"github.com/polymorfa/hypermeow/proto/waWa6"
 	"github.com/polymorfa/hypermeow/store"
 	"github.com/polymorfa/hypermeow/types"
@@ -284,13 +285,25 @@ func TestRecentMessageCacheEvictsOldest(t *testing.T) {
 	}
 }
 
-func TestButtonAndListResponsesDoNotRequestBusinessMetadata(t *testing.T) {
+// TestResponsesDoNotRequestBusinessMetadata keeps <biz> off reply stanzas. WhatsApp Web
+// derives its biz node only from interactiveMessage and buttonsMessage
+// (WAWebE2EProtoUtils.getBizNativeFlowName), never from a response.
+func TestResponsesDoNotRequestBusinessMetadata(t *testing.T) {
 	tests := []struct {
 		name string
 		msg  *waE2E.Message
 	}{
 		{name: "buttons response", msg: &waE2E.Message{ButtonsResponseMessage: &waE2E.ButtonsResponseMessage{}}},
 		{name: "list response", msg: &waE2E.Message{ListResponseMessage: &waE2E.ListResponseMessage{}}},
+		{name: "interactive response", msg: &waE2E.Message{InteractiveResponseMessage: &waE2E.InteractiveResponseMessage{}}},
+		{name: "native flow response", msg: &waE2E.Message{InteractiveResponseMessage: &waE2E.InteractiveResponseMessage{
+			InteractiveResponseMessage: &waE2E.InteractiveResponseMessage_NativeFlowResponseMessage_{NativeFlowResponseMessage: &waE2E.InteractiveResponseMessage_NativeFlowResponseMessage{
+				Name: proto.String("quick_reply"), ParamsJSON: proto.String(`{"id":"stable"}`), Version: proto.Int32(3),
+			}},
+		}}},
+		{name: "ephemeral interactive response", msg: &waE2E.Message{EphemeralMessage: &waE2E.FutureProofMessage{Message: &waE2E.Message{
+			InteractiveResponseMessage: &waE2E.InteractiveResponseMessage{},
+		}}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -456,6 +469,38 @@ func TestAssociatedChildMessageStanzaAttributes(t *testing.T) {
 				t.Errorf("getMediaTypeFromMessage() = %q, want %q", got, tc.wantMedia)
 			}
 		})
+	}
+}
+
+func TestSendFBMessageAcceptsMetadataWithoutPayload(t *testing.T) {
+	client := NewClient(&store.Device{}, nil)
+	metadata := &waMsgApplication.MessageApplication_Metadata{}
+	_, err := client.SendFBMessage(t.Context(), types.NewJID("123", types.MessengerServer), nil, metadata)
+	if !errors.Is(err, ErrNotLoggedIn) {
+		t.Fatalf("got %v, want the login check after encoding the metadata", err)
+	}
+	if len(metadata.FrankingKey) != 32 {
+		t.Fatal("metadata was not prepared for franking")
+	}
+}
+
+func TestUnwrapRawBotForwardedMessage(t *testing.T) {
+	child := &waE2E.Message{Conversation: proto.String("forwarded fixture")}
+	forwarded := &waE2E.Message{BotForwardedMessage: &waE2E.FutureProofMessage{Message: child}}
+	raw := &waE2E.Message{EphemeralMessage: &waE2E.FutureProofMessage{Message: forwarded}}
+	before := proto.Clone(raw)
+	event := (&events.Message{RawMessage: raw}).UnwrapRaw()
+	if !event.IsEphemeral || !event.IsBotForwarded || !proto.Equal(event.Message, child) {
+		t.Fatal("bot-forwarded content or wrapper flags were lost")
+	}
+	if !proto.Equal(event.RawMessage, before) {
+		t.Fatal("raw message was changed during unwrapping")
+	}
+
+	empty := &waE2E.Message{BotForwardedMessage: &waE2E.FutureProofMessage{}}
+	event = (&events.Message{RawMessage: empty}).UnwrapRaw()
+	if event.IsBotForwarded || event.Message != empty {
+		t.Fatal("empty bot-forwarded wrapper must remain in place")
 	}
 }
 

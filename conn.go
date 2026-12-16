@@ -309,6 +309,12 @@ conn["SetProfileName"] = func(name string) any {
     return nil
 }; p["SetProfileName"] = "name"
 
+conn["SetBusinessName"] = func(name string, varian int) any {
+    err := Cli.SetBusinessName(ctx, name, varian)
+    if err != nil { return Throw(env, err) }
+    return nil
+}; p["SetBusinessName"] = "name, varian"
+
 conn["SetProfilePicture"] = func(image string) any {
     if Cli.Store.ID == nil { return Throw(env, fmt.Errorf("belum login")) }
     id, err := Cli.SetGroupPhoto(ctx, types.JID{}, Atob(image))

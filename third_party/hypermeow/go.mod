@@ -14,7 +14,8 @@ require (
 	github.com/beeper/argo-go v1.1.2
 	github.com/coder/websocket v1.8.15
 	github.com/google/uuid v1.6.0
-	github.com/polymorfa/libsignal-protocol-go v0.2.3-0.20260806162910-a2adef2e8a11
+	github.com/mattn/go-sqlite3 v1.14.53
+	github.com/polymorfa/libsignal-protocol-go v0.2.3-0.20261204115741-f1acc0eb51ba
 	github.com/rs/zerolog v1.35.1
 	go.mau.fi/util v0.11.1
 	golang.org/x/crypto v0.59.0

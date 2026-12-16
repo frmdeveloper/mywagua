@@ -31,6 +31,7 @@ import (
 	"github.com/polymorfa/hypermeow/proto/waConsumerApplication"
 	"github.com/polymorfa/hypermeow/proto/waMsgApplication"
 	"github.com/polymorfa/hypermeow/proto/waMsgTransport"
+	"github.com/polymorfa/hypermeow/store"
 	"github.com/polymorfa/hypermeow/types"
 	"github.com/polymorfa/hypermeow/types/events"
 )
@@ -96,6 +97,7 @@ func (cli *Client) SendFBMessage(
 				Version: proto.Int32(FBArmadilloMessageVersion),
 			},
 		}
+	case nil:
 	default:
 		err = fmt.Errorf("unsupported message type %T", message)
 		return
@@ -107,12 +109,14 @@ func (cli *Client) SendFBMessage(
 	metadata.FrankingKey = random.Bytes(32)
 	msgAttrs := getAttrsFromFBMessage(message)
 	messageAppProto := &waMsgApplication.MessageApplication{
-		Payload: &waMsgApplication.MessageApplication_Payload{
+		Metadata: metadata,
+	}
+	if message != nil {
+		messageAppProto.Payload = &waMsgApplication.MessageApplication_Payload{
 			Content: &waMsgApplication.MessageApplication_Payload_SubProtocol{
 				SubProtocol: &subproto,
 			},
-		},
-		Metadata: metadata,
+		}
 	}
 	messageApp, err := proto.Marshal(messageAppProto)
 	if err != nil {
@@ -570,7 +574,7 @@ func (cli *Client) encryptMessageForDevicesV3(
 		if err != nil {
 			// TODO return these errors if it's a fatal one (like context cancellation or database)
 			cli.Log.Warnf("Failed to encrypt %s for %s: %v", id, jid, err)
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || errors.Is(err, store.ErrSessionCacheInvalidated) {
 				return nil, err
 			}
 			continue
