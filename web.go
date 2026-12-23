@@ -32,6 +32,7 @@ import (
 	"github.com/polymorfa/hypermeow/appstate"
 	"github.com/polymorfa/hypermeow/proto/waE2E"
 	"github.com/polymorfa/hypermeow/proto/waHistorySync"
+	"github.com/polymorfa/hypermeow/proto/waWeb"
 	"github.com/polymorfa/hypermeow/types"
 	"github.com/polymorfa/hypermeow/types/events"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -323,6 +324,11 @@ CREATE INDEX IF NOT EXISTS idx_status_akun_waktu ON status(akun, waktu DESC);
 	if adaDihapus == 0 {
 		srv.db.Exec(`ALTER TABLE messages ADD COLUMN dihapus INTEGER NOT NULL DEFAULT 0`)
 	}
+	var adaNamaTersimpan int
+	srv.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('chats') WHERE name = 'nama_tersimpan'`).Scan(&adaNamaTersimpan)
+	if adaNamaTersimpan == 0 {
+		srv.db.Exec(`ALTER TABLE chats ADD COLUMN nama_tersimpan INTEGER NOT NULL DEFAULT 0`)
+	}
 	batas := time.Now().Add(-24 * time.Hour).UnixMilli()
 	srv.db.Exec(`
 INSERT OR IGNORE INTO status (akun, id, pengirim_jid, nama, dari_saya, waktu, tipe, teks, media_mime, proto)
@@ -465,12 +471,18 @@ func (srv *webServer) perbaikiTipeLainnya() int {
 			},
 			Message: m,
 		}, nil)
-		if p.Tipe == "lainnya" || p.Tipe == "placeholder" || (p.Tipe == "system" && p.Teks == "Pesan sistem") {
+		if (p.Tipe == "lainnya" && p.Teks == "") || p.Tipe == "placeholder" || (p.Tipe == "system" && p.Teks == "Pesan sistem") {
 			continue
 		}
 		if _, err := srv.db.Exec(`UPDATE messages SET tipe = ?, teks = CASE WHEN ? != '' THEN ? ELSE teks END, kutip_id = CASE WHEN ? != '' THEN ? ELSE kutip_id END, kutip_teks = CASE WHEN ? != '' THEN ? ELSE kutip_teks END, kutip_pengirim = CASE WHEN ? != '' THEN ? ELSE kutip_pengirim END, media_mime = CASE WHEN ? != '' THEN ? ELSE media_mime END, media_nama = CASE WHEN ? != '' THEN ? ELSE media_nama END WHERE akun = ? AND chat_jid = ? AND id = ?`,
 			p.Tipe, p.Teks, p.Teks, p.KutipID, p.KutipID, p.KutipTeks, p.KutipTeks, p.KutipPengirim, p.KutipPengirim, p.MediaMime, p.MediaMime, p.MediaNama, p.MediaNama, b.akun, b.chat, b.id); err == nil {
 			jumlah++
+		}
+	}
+	if res, err := srv.db.Exec(`UPDATE messages SET tipe = 'sembunyi' WHERE tipe = 'lainnya' AND proto IS NULL`); err == nil {
+		if n, _ := res.RowsAffected(); n > 0 {
+			fmt.Println("[mywagua-web] pesan stub lama tanpa proto disembunyikan:", n, "baris")
+			jumlah += int(n)
 		}
 	}
 	if jumlah > 0 {
@@ -696,9 +708,10 @@ WHERE akun = ? AND jid = ?`, akun, lidStr, akun, lidStr, akun, lidStr, akun, pn)
 }
 
 type webSemai struct {
-	jid  string
-	nama string
-	grup bool
+	jid       string
+	nama      string
+	grup      bool
+	tersimpan bool
 }
 
 func (srv *webServer) semaiChat(akun string, daftar []webSemai) int {
@@ -708,11 +721,17 @@ func (srv *webServer) semaiChat(akun string, daftar []webSemai) int {
 			continue
 		}
 		_, err := srv.db.Exec(`
-INSERT INTO chats (akun, jid, nama, grup, terakhir, belum_dibaca) VALUES (?, ?, ?, ?, 0, 0)
+INSERT INTO chats (akun, jid, nama, grup, terakhir, belum_dibaca, nama_tersimpan) VALUES (?, ?, ?, ?, 0, 0, ?)
 ON CONFLICT(akun, jid) DO UPDATE SET
-	nama = CASE WHEN chats.nama = '' THEN excluded.nama ELSE chats.nama END,
+	nama = CASE
+		WHEN excluded.grup = 1 AND chats.nama != '' THEN chats.nama
+		WHEN excluded.grup = 0 AND excluded.nama_tersimpan = 1 AND excluded.nama != '' THEN excluded.nama
+		WHEN chats.nama_tersimpan = 1 AND chats.grup = 0 THEN chats.nama
+		WHEN excluded.nama != '' THEN excluded.nama
+		ELSE chats.nama END,
+	nama_tersimpan = MAX(chats.nama_tersimpan, excluded.nama_tersimpan),
 	grup = excluded.grup
-`, akun, semai.jid, semai.nama, boolKeInt(semai.grup))
+`, akun, semai.jid, semai.nama, boolKeInt(semai.grup), boolKeInt(semai.tersimpan))
 		if err == nil {
 			jumlah++
 		}
@@ -744,19 +763,29 @@ func (srv *webServer) mulaiSemai(akun string, client *whatsmeow.Client) {
 			return
 		}
 		for _, info := range grup {
-			daftar = append(daftar, webSemai{jid: info.JID.ToNonAD().String(), nama: info.Name, grup: true})
+			daftar = append(daftar, webSemai{jid: info.JID.ToNonAD().String(), nama: info.Name, grup: true, tersimpan: true})
 		}
 		jumlahGrup := len(daftar)
+		if err := client.FetchAppState(ctx, appstate.WAPatchCriticalUnblockLow, false, false); err != nil {
+			fmt.Println("[mywagua-web] sinkron kontak HP gagal untuk", akun, ":", err)
+		}
 		if client.Store.Contacts != nil {
 			kontak, err := client.Store.Contacts.GetAllContacts(ctx)
 			if err != nil {
 				fmt.Println("[mywagua-web] semai kontak gagal untuk", akun, ":", err)
 			} else {
+				perJID := map[string]webSemai{}
 				for jid, info := range kontak {
-					if jid.Server != types.DefaultUserServer || jid.ToNonAD().String() == akun {
+					tampil := webJIDTampil(jid, types.JID{}, client)
+					if tampil.Server != types.DefaultUserServer || tampil.String() == akun {
 						continue
 					}
 					nama := info.FullName
+					tersimpan := nama != ""
+					if nama == "" {
+						nama = info.FirstName
+						tersimpan = nama != ""
+					}
 					if nama == "" {
 						nama = info.PushName
 					}
@@ -764,12 +793,15 @@ func (srv *webServer) mulaiSemai(akun string, client *whatsmeow.Client) {
 						nama = info.BusinessName
 					}
 					if nama == "" {
-						nama = info.FirstName
-					}
-					if nama == "" {
 						continue
 					}
-					daftar = append(daftar, webSemai{jid: jid.ToNonAD().String(), nama: nama})
+					baru := webSemai{jid: tampil.String(), nama: nama, tersimpan: tersimpan}
+					if lama, ada := perJID[baru.jid]; !ada || (baru.tersimpan && !lama.tersimpan) {
+						perJID[baru.jid] = baru
+					}
+				}
+				for _, semai := range perJID {
+					daftar = append(daftar, semai)
 				}
 			}
 		}
@@ -865,15 +897,18 @@ func (t *webTangkapan) cekIdentitas() string {
 	return t.akun
 }
 
-func (srv *webServer) perbaruiNamaChat(akun, jid, nama string, grup bool, buatBaru bool) {
+func (srv *webServer) perbaruiNamaChat(akun, jid, nama string, grup bool, buatBaru bool, tersimpan bool) {
 	if jid == "" || nama == "" || jid == akun {
 		return
 	}
-	if buatBaru {
-		srv.simpanChat(akun, jid, nama, grup, 0, 0, 0)
+	if buatBaru && !grup {
+		srv.semaiChat(akun, []webSemai{{jid: jid, nama: nama, grup: grup, tersimpan: tersimpan}})
 	} else {
-		hasil, err := srv.db.Exec(`UPDATE chats SET nama = ? WHERE akun = ? AND jid = ? AND (nama = '' OR nama = ?)`,
-			nama, akun, jid, namaCadangan(jid))
+		if buatBaru {
+			srv.db.Exec(`INSERT OR IGNORE INTO chats (akun, jid, nama, grup) VALUES (?, ?, ?, 1)`, akun, jid, nama)
+		}
+		hasil, err := srv.db.Exec(`UPDATE chats SET nama = ?, nama_tersimpan = MAX(nama_tersimpan, ?) WHERE akun = ? AND jid = ? AND nama != ? AND (? = 1 OR nama_tersimpan = 0)`,
+			nama, boolKeInt(tersimpan), akun, jid, nama, boolKeInt(tersimpan))
 		if err != nil {
 			return
 		}
@@ -934,7 +969,7 @@ func (t *webTangkapan) tangani(evt interface{}) {
 				jid = parsed.ToNonAD()
 			}
 		}
-		srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid.String(), nama, false, true) })
+		srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid.String(), nama, false, true, true) })
 	case *events.LIDContact:
 		if e.Action == nil {
 			return
@@ -944,22 +979,22 @@ func (t *webTangkapan) tangani(evt interface{}) {
 			nama = e.Action.GetFirstName()
 		}
 		jid := webJIDTampil(e.JID, types.JID{}, client)
-		srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid.String(), nama, false, true) })
+		srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid.String(), nama, false, true, true) })
 	case *events.PushName:
 		jid := webJIDTampil(e.JID, e.JIDAlt, client)
-		srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid.String(), e.NewPushName, false, false) })
+		srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid.String(), e.NewPushName, false, false, false) })
 	case *events.BusinessName:
 		jid := webJIDTampil(e.JID, types.JID{}, client)
-		srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid.String(), e.NewBusinessName, false, false) })
+		srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid.String(), e.NewBusinessName, false, false, false) })
 	case *events.JoinedGroup:
 		jid := e.GroupInfo.JID.ToNonAD().String()
 		nama := e.GroupInfo.Name
-		srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid, nama, true, true) })
+		srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid, nama, true, true, true) })
 	case *events.GroupInfo:
 		if e.Name != nil && e.Name.Name != "" {
 			jid := e.JID.ToNonAD().String()
 			nama := e.Name.Name
-			srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid, nama, true, true) })
+			srv.antrekan(func() { srv.perbaruiNamaChat(akun, jid, nama, true, true, true) })
 		}
 	}
 }
@@ -1206,6 +1241,32 @@ func webBukaBungkus(m *waE2E.Message) *waE2E.Message {
 			m = m.GetSpoilerMessage().GetMessage()
 		case m.GetLottieStickerMessage() != nil:
 			m = m.GetLottieStickerMessage().GetMessage()
+		case m.GetPollCreationMessageV4() != nil:
+			m = m.GetPollCreationMessageV4().GetMessage()
+		case m.GetPollCreationOptionImageMessage() != nil:
+			m = m.GetPollCreationOptionImageMessage().GetMessage()
+		case m.GetQuestionMessage() != nil:
+			m = m.GetQuestionMessage().GetMessage()
+		case m.GetQuestionReplyMessage() != nil:
+			m = m.GetQuestionReplyMessage().GetMessage()
+		case m.GetGroupStatusMessage() != nil:
+			m = m.GetGroupStatusMessage().GetMessage()
+		case m.GetGroupStatusMessageV2() != nil:
+			m = m.GetGroupStatusMessageV2().GetMessage()
+		case m.GetStatusAddYours() != nil:
+			m = m.GetStatusAddYours().GetMessage()
+		case m.GetEventCoverImage() != nil:
+			m = m.GetEventCoverImage().GetMessage()
+		case m.GetLimitSharingMessage() != nil:
+			m = m.GetLimitSharingMessage().GetMessage()
+		case m.GetBotTaskMessage() != nil:
+			m = m.GetBotTaskMessage().GetMessage()
+		case m.GetNewsletterAdminProfileMessage() != nil:
+			m = m.GetNewsletterAdminProfileMessage().GetMessage()
+		case m.GetNewsletterAdminProfileMessageV2() != nil:
+			m = m.GetNewsletterAdminProfileMessageV2().GetMessage()
+		case m.GetNewsletterAdminProfileStatusMessage() != nil:
+			m = m.GetNewsletterAdminProfileStatusMessage().GetMessage()
 		default:
 			return m
 		}
@@ -1408,6 +1469,137 @@ func webTeksPolling(nama string, opsi []string) string {
 	return strings.Join(baris, "\n")
 }
 
+func webPesanKosong(m *waE2E.Message) bool {
+	if m == nil {
+		return true
+	}
+	kosong := true
+	m.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if fd.Name() != "messageContextInfo" && !(fd.Name() == "conversation" && v.String() == "") {
+			kosong = false
+			return false
+		}
+		return true
+	})
+	return kosong
+}
+
+func webLabelTidakDidukung(m *waE2E.Message) string {
+	nama := map[protoreflect.Name]string{
+		"sendPaymentMessage": "pembayaran", "requestPaymentMessage": "permintaan pembayaran",
+		"invoiceMessage": "tagihan", "paymentInviteMessage": "undangan pembayaran",
+		"callLogMesssage": "log panggilan", "scheduledCallCreationMessage": "panggilan terjadwal",
+		"newsletterAdminInviteMessage": "undangan admin saluran", "musicMessage": "musik",
+		"commentMessage": "komentar", "eventInviteMessage": "undangan acara",
+		"pollCreationMessageV5": "polling", "pollCreationMessageV6": "polling",
+		"groupRootKeyShare": "kunci grup", "rootSecretDistributeMessage": "kunci enkripsi",
+		"statusNotificationMessage": "notifikasi status", "botPlatformRegistrationSuccessMessage": "registrasi bot",
+	}
+	hasil := "Pesan tidak didukung di web"
+	m.ProtoReflect().Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		if fd.Name() == "messageContextInfo" {
+			return true
+		}
+		if label, ok := nama[fd.Name()]; ok {
+			hasil = "Pesan " + label + " tidak didukung di web"
+		} else {
+			hasil = "Pesan " + string(fd.Name()) + " tidak didukung di web"
+		}
+		return false
+	})
+	return hasil
+}
+
+func webParamStub(param string) string {
+	param = strings.Split(param, "@")[0]
+	param = strings.Split(param, ":")[0]
+	angka := param != ""
+	for _, r := range param {
+		if r < '0' || r > '9' {
+			angka = false
+		}
+	}
+	if angka {
+		return "+" + param
+	}
+	return param
+}
+
+func webLabelStub(tipe waWeb.WebMessageInfo_StubType, params []string) (string, string) {
+	param := ""
+	if len(params) > 0 {
+		param = webParamStub(params[0])
+	}
+	switch tipe {
+	case waWeb.WebMessageInfo_REVOKE, waWeb.WebMessageInfo_ADMIN_REVOKE:
+		return "sembunyi", ""
+	case waWeb.WebMessageInfo_CIPHERTEXT, waWeb.WebMessageInfo_PAYMENT_CIPHERTEXT:
+		return "placeholder", "Menunggu pesan…"
+	case waWeb.WebMessageInfo_FUTUREPROOF, waWeb.WebMessageInfo_PAYMENT_FUTUREPROOF:
+		return "lainnya", "Pesan versi baru tidak didukung di web"
+	case waWeb.WebMessageInfo_GROUP_CREATE, waWeb.WebMessageInfo_GROUP_CREATING:
+		return "system", "Grup dibuat"
+	case waWeb.WebMessageInfo_GROUP_CHANGE_SUBJECT:
+		return "system", strings.TrimSpace("Nama grup diubah menjadi " + param)
+	case waWeb.WebMessageInfo_GROUP_CHANGE_ICON:
+		return "system", "Ikon grup diubah"
+	case waWeb.WebMessageInfo_GROUP_CHANGE_INVITE_LINK:
+		return "system", "Tautan undangan grup diubah"
+	case waWeb.WebMessageInfo_GROUP_CHANGE_DESCRIPTION:
+		return "system", "Deskripsi grup diubah"
+	case waWeb.WebMessageInfo_GROUP_CHANGE_RESTRICT:
+		return "system", "Pengaturan edit info grup diubah"
+	case waWeb.WebMessageInfo_GROUP_CHANGE_ANNOUNCE:
+		return "system", "Pengaturan kirim pesan grup diubah"
+	case waWeb.WebMessageInfo_GROUP_PARTICIPANT_ADD, waWeb.WebMessageInfo_GROUP_PARTICIPANT_ACCEPT, waWeb.WebMessageInfo_GROUP_PARTICIPANT_LINKED_GROUP_JOIN:
+		return "system", strings.TrimSpace(param + " bergabung ke grup")
+	case waWeb.WebMessageInfo_GROUP_PARTICIPANT_REMOVE:
+		return "system", strings.TrimSpace(param + " dikeluarkan dari grup")
+	case waWeb.WebMessageInfo_GROUP_PARTICIPANT_PROMOTE:
+		return "system", strings.TrimSpace(param + " dijadikan admin grup")
+	case waWeb.WebMessageInfo_GROUP_PARTICIPANT_DEMOTE:
+		return "system", strings.TrimSpace(param + " bukan admin grup lagi")
+	case waWeb.WebMessageInfo_GROUP_PARTICIPANT_INVITE:
+		return "system", strings.TrimSpace(param + " diundang ke grup")
+	case waWeb.WebMessageInfo_GROUP_PARTICIPANT_LEAVE:
+		return "system", strings.TrimSpace(param + " keluar dari grup")
+	case waWeb.WebMessageInfo_GROUP_PARTICIPANT_CHANGE_NUMBER, waWeb.WebMessageInfo_INDIVIDUAL_CHANGE_NUMBER:
+		return "system", "Nomor telepon berubah"
+	case waWeb.WebMessageInfo_CALL_MISSED_VOICE, waWeb.WebMessageInfo_CALL_MISSED_GROUP_VOICE:
+		return "system", "📞 Panggilan suara tak terjawab"
+	case waWeb.WebMessageInfo_CALL_MISSED_VIDEO, waWeb.WebMessageInfo_CALL_MISSED_GROUP_VIDEO:
+		return "system", "📹 Panggilan video tak terjawab"
+	case waWeb.WebMessageInfo_E2E_ENCRYPTED, waWeb.WebMessageInfo_E2E_ENCRYPTED_NOW:
+		return "system", "🔒 Pesan terenkripsi ujung-ke-ujung"
+	case waWeb.WebMessageInfo_E2E_IDENTITY_CHANGED, waWeb.WebMessageInfo_E2E_DEVICE_CHANGED:
+		return "system", "🔒 Kode keamanan berubah"
+	case waWeb.WebMessageInfo_CHANGE_EPHEMERAL_SETTING, waWeb.WebMessageInfo_DISAPPEARING_MODE:
+		return "system", "Pengaturan pesan sementara diubah"
+	case waWeb.WebMessageInfo_VIEWED_ONCE:
+		return "system", "Pesan sekali lihat dibuka"
+	case waWeb.WebMessageInfo_BLOCK_CONTACT:
+		return "system", "Kontak diblokir"
+	case waWeb.WebMessageInfo_COMMUNITY_CREATE:
+		return "system", "Komunitas dibuat"
+	case waWeb.WebMessageInfo_GROUP_DELETE:
+		return "system", "Grup dihapus"
+	default:
+		return "sembunyi", ""
+	}
+}
+
+func webFormatJumlah(mataUang string, jumlah1000 uint64) string {
+	if jumlah1000 == 0 {
+		return ""
+	}
+	teks := fmt.Sprintf("%d", jumlah1000/1000)
+	if sisa := jumlah1000 % 1000; sisa != 0 {
+		teks += fmt.Sprintf(".%03d", sisa)
+		teks = strings.TrimRight(teks, "0")
+	}
+	return strings.TrimSpace(mataUang + " " + teks)
+}
+
 func webEkstrak(e *events.Message, client *whatsmeow.Client) (*webPesan, []byte) {
 	info := e.Info
 	chatAlt := info.RecipientAlt
@@ -1427,7 +1619,13 @@ func webEkstrak(e *events.Message, client *whatsmeow.Client) (*webPesan, []byte)
 		p.Status = "terkirim"
 	}
 	m := webBukaBungkus(e.Message)
+	if e.SourceWebMsg != nil && e.SourceWebMsg.GetMessageStubType() != waWeb.WebMessageInfo_UNKNOWN && webPesanKosong(m) {
+		p.Tipe, p.Teks = webLabelStub(e.SourceWebMsg.GetMessageStubType(), e.SourceWebMsg.GetMessageStubParameters())
+		return p, nil
+	}
 	if m == nil {
+		p.Tipe = "placeholder"
+		p.Teks = "Menunggu pesan…"
 		return p, nil
 	}
 	blob, _ := proto.Marshal(m)
@@ -1659,6 +1857,152 @@ func webEkstrak(e *events.Message, client *whatsmeow.Client) (*webPesan, []byte)
 	case m.GetPlaceholderMessage() != nil:
 		p.Tipe = "placeholder"
 		p.Teks = "Menunggu pesan…"
+	case webPesanKosong(m):
+		p.Tipe = "sembunyi"
+	case m.GetCommentMessage() != nil:
+		cm := m.GetCommentMessage()
+		p.Tipe = "text"
+		p.Teks = "💬 " + webTeksKutipan(cm.GetMessage())
+		if cm.GetTargetMessageKey() != nil {
+			p.KutipID = cm.GetTargetMessageKey().GetID()
+			p.KutipPengirim = webJIDTampilStr(cm.GetTargetMessageKey().GetParticipant(), client)
+		}
+	case m.GetEventInviteMessage() != nil:
+		ev := m.GetEventInviteMessage()
+		p.Tipe = "event"
+		p.Teks = strings.TrimSpace("📅 " + ev.GetEventTitle() + "\n" + ev.GetCaption())
+		if ev.GetStartTime() > 0 {
+			p.Teks += "\n" + time.Unix(ev.GetStartTime(), 0).Format("02 Jan 2006 15:04")
+		}
+		if ev.GetIsCanceled() {
+			p.Teks += "\nDibatalkan"
+		}
+		webIsiKutipan(p, ev.GetContextInfo(), client)
+	case m.GetPollCreationMessageV5() != nil:
+		pc := m.GetPollCreationMessageV5()
+		p.Tipe = "poll"
+		var opsi []string
+		for _, o := range pc.GetOptions() {
+			opsi = append(opsi, o.GetOptionName())
+		}
+		p.Teks = webTeksPolling(pc.GetName(), opsi)
+	case m.GetPollCreationMessageV6() != nil:
+		pc := m.GetPollCreationMessageV6()
+		p.Tipe = "poll"
+		var opsi []string
+		for _, o := range pc.GetOptions() {
+			opsi = append(opsi, o.GetOptionName())
+		}
+		p.Teks = webTeksPolling(pc.GetName(), opsi)
+	case m.GetPollResultSnapshotMessage() != nil:
+		pr := m.GetPollResultSnapshotMessage()
+		p.Tipe = "poll"
+		baris := []string{"📊 Hasil polling " + pr.GetName()}
+		for _, v := range pr.GetPollVotes() {
+			baris = append(baris, fmt.Sprintf("• %s — %d suara", v.GetOptionName(), v.GetOptionVoteCount()))
+		}
+		p.Teks = strings.Join(baris, "\n")
+		webIsiKutipan(p, pr.GetContextInfo(), client)
+	case m.GetPollResultSnapshotMessageV3() != nil:
+		pr := m.GetPollResultSnapshotMessageV3()
+		p.Tipe = "poll"
+		baris := []string{"📊 Hasil polling " + pr.GetName()}
+		for _, v := range pr.GetPollVotes() {
+			baris = append(baris, fmt.Sprintf("• %s — %d suara", v.GetOptionName(), v.GetOptionVoteCount()))
+		}
+		p.Teks = strings.Join(baris, "\n")
+		webIsiKutipan(p, pr.GetContextInfo(), client)
+	case m.GetPollAddOptionMessage() != nil:
+		p.Tipe = "system"
+		p.Teks = webNamaTampilPesan(p) + " menambah opsi polling"
+		if o := m.GetPollAddOptionMessage().GetAddOption(); o != nil && o.GetOptionName() != "" {
+			p.Teks += ": " + o.GetOptionName()
+		}
+		if k := m.GetPollAddOptionMessage().GetPollCreationMessageKey(); k != nil {
+			p.KutipID = k.GetID()
+		}
+	case m.GetRequestPaymentMessage() != nil:
+		rp := m.GetRequestPaymentMessage()
+		p.Tipe = "payment"
+		p.Teks = strings.TrimSpace("💸 Permintaan pembayaran " + webFormatJumlah(rp.GetCurrencyCodeIso4217(), rp.GetAmount1000()))
+		if rp.GetNoteMessage() != nil {
+			p.Teks = strings.TrimSpace(p.Teks + "\n" + webTeksKutipan(rp.GetNoteMessage()))
+		}
+	case m.GetSendPaymentMessage() != nil:
+		p.Tipe = "payment"
+		p.Teks = "💸 Pembayaran terkirim"
+		if nm := m.GetSendPaymentMessage().GetNoteMessage(); nm != nil {
+			p.Teks = strings.TrimSpace(p.Teks + "\n" + webTeksKutipan(nm))
+		}
+	case m.GetDeclinePaymentRequestMessage() != nil:
+		p.Tipe = "payment"
+		p.Teks = "💸 Permintaan pembayaran ditolak"
+	case m.GetCancelPaymentRequestMessage() != nil:
+		p.Tipe = "payment"
+		p.Teks = "💸 Permintaan pembayaran dibatalkan"
+	case m.GetInvoiceMessage() != nil:
+		p.Tipe = "payment"
+		p.Teks = strings.TrimSpace("🧾 Tagihan\n" + m.GetInvoiceMessage().GetNote())
+	case m.GetPaymentInviteMessage() != nil:
+		p.Tipe = "payment"
+		p.Teks = "💸 Undangan pembayaran"
+	case m.GetPaymentReminderMessage() != nil:
+		p.Tipe = "payment"
+		p.Teks = strings.TrimSpace("💸 Pengingat pembayaran\n" + m.GetPaymentReminderMessage().GetDescription())
+	case m.GetSplitPaymentMessage() != nil:
+		p.Tipe = "payment"
+		p.Teks = strings.TrimSpace("💸 Patungan\n" + m.GetSplitPaymentMessage().GetDescription())
+	case m.GetMusicMessage() != nil:
+		mu := m.GetMusicMessage()
+		p.Tipe = "music"
+		judul := ""
+		if mu.GetEmbeddedMusic() != nil {
+			judul = strings.TrimSpace(mu.GetEmbeddedMusic().GetTitle() + " — " + mu.GetEmbeddedMusic().GetAuthor())
+		}
+		p.Teks = strings.TrimSpace("🎵 " + judul + "\n" + mu.GetSongUri())
+		webIsiKutipan(p, mu.GetContextInfo(), client)
+	case m.GetNewsletterAdminInviteMessage() != nil:
+		ni := m.GetNewsletterAdminInviteMessage()
+		p.Tipe = "group_invite"
+		p.Teks = strings.TrimSpace("📣 Undangan admin saluran " + ni.GetNewsletterName() + "\n" + ni.GetCaption())
+		webIsiKutipan(p, ni.GetContextInfo(), client)
+	case m.GetNewsletterFollowerInviteMessageV2() != nil:
+		ni := m.GetNewsletterFollowerInviteMessageV2()
+		p.Tipe = "group_invite"
+		p.Teks = strings.TrimSpace("📣 Undangan saluran " + ni.GetNewsletterName() + "\n" + ni.GetCaption())
+		webIsiKutipan(p, ni.GetContextInfo(), client)
+	case m.GetRequestPhoneNumberMessage() != nil:
+		p.Tipe = "system"
+		p.Teks = webNamaTampilPesan(p) + " meminta nomor telepon"
+		webIsiKutipan(p, m.GetRequestPhoneNumberMessage().GetContextInfo(), client)
+	case m.GetCallLogMesssage() != nil:
+		cl := m.GetCallLogMesssage()
+		p.Tipe = "system"
+		p.Teks = "📞 Log panggilan"
+		if cl.GetIsVideo() {
+			p.Teks = "📹 Log panggilan video"
+		}
+		if cl.GetDurationSecs() > 0 {
+			p.Teks += fmt.Sprintf(" · %d detik", cl.GetDurationSecs())
+		}
+	case m.GetScheduledCallCreationMessage() != nil:
+		p.Tipe = "system"
+		p.Teks = strings.TrimSpace("📞 Panggilan terjadwal " + m.GetScheduledCallCreationMessage().GetTitle())
+	case m.GetScheduledCallEditMessage() != nil:
+		p.Tipe = "system"
+		p.Teks = "📞 Panggilan terjadwal diubah"
+	case m.GetStatusQuestionAnswerMessage() != nil:
+		p.Tipe = "text"
+		p.Teks = m.GetStatusQuestionAnswerMessage().GetText()
+	case m.GetQuestionResponseMessage() != nil:
+		p.Tipe = "text"
+		p.Teks = m.GetQuestionResponseMessage().GetText()
+	case m.GetStatusQuotedMessage() != nil:
+		p.Tipe = "text"
+		p.Teks = strings.TrimSpace("Status\n" + m.GetStatusQuotedMessage().GetText())
+	case m.GetEncEventResponseMessage() != nil:
+		p.Tipe = "terenkripsi"
+		p.Teks = "🔒 Balasan acara terenkripsi tidak bisa ditampilkan di web"
 	case m.GetProtocolMessage() != nil:
 		pm := m.GetProtocolMessage()
 		p.Tipe = "system"
@@ -1732,6 +2076,8 @@ func webEkstrak(e *events.Message, client *whatsmeow.Client) (*webPesan, []byte)
 		default:
 			p.Teks = "Pesan sistem"
 		}
+	default:
+		p.Teks = webLabelTidakDidukung(m)
 	}
 	if ukuran, thumb := webInfoMedia(m); ukuran > 0 || len(thumb) > 0 {
 		p.MediaUkuran = ukuran
@@ -1945,7 +2291,7 @@ func (srv *webServer) simpanChat(akun, jid, nama string, grup bool, terakhir int
 	_, err := srv.db.Exec(`
 INSERT INTO chats (akun, jid, nama, grup, terakhir, belum_dibaca) VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT(akun, jid) DO UPDATE SET
-	nama = CASE WHEN excluded.nama != '' THEN excluded.nama ELSE chats.nama END,
+	nama = CASE WHEN chats.nama_tersimpan = 0 AND excluded.nama != '' THEN excluded.nama ELSE chats.nama END,
 	grup = excluded.grup,
 	terakhir = MAX(chats.terakhir, excluded.terakhir),
 	belum_dibaca = CASE WHEN ? >= 0 THEN MAX(chats.belum_dibaca, ?) ELSE chats.belum_dibaca + ? END
@@ -2326,13 +2672,14 @@ func (srv *webServer) tanganiAkun(w http.ResponseWriter, r *http.Request) {
 }
 
 type webChat struct {
-	JID         string    `json:"jid"`
-	Nama        string    `json:"nama"`
-	Grup        bool      `json:"grup"`
-	Terakhir    int64     `json:"terakhir"`
-	BelumDibaca int       `json:"belum_dibaca"`
-	AdaPesan    bool      `json:"ada_pesan"`
-	PesanAkhir  *webPesan `json:"pesan_akhir,omitempty"`
+	JID             string    `json:"jid"`
+	Nama            string    `json:"nama"`
+	Grup            bool      `json:"grup"`
+	Terakhir        int64     `json:"terakhir"`
+	BelumDibaca     int       `json:"belum_dibaca"`
+	AdaPesan        bool      `json:"ada_pesan"`
+	KontakTersimpan bool      `json:"kontak_tersimpan,omitempty"`
+	PesanAkhir      *webPesan `json:"pesan_akhir,omitempty"`
 }
 
 func namaCadangan(jid string) string {
@@ -2345,7 +2692,7 @@ func namaCadangan(jid string) string {
 func (srv *webServer) tanganiDaftarChat(w http.ResponseWriter, r *http.Request) {
 	akun := r.PathValue("akun")
 	rows, err := srv.db.Query(`
-SELECT c.jid, c.nama, c.grup, c.terakhir, c.belum_dibaca,
+SELECT c.jid, c.nama, c.grup, c.terakhir, c.belum_dibaca, c.nama_tersimpan,
 	m.id, m.pengirim_jid, m.nama_pengirim, m.dari_saya, m.waktu, m.tipe, m.teks, m.status, m.dihapus
 FROM chats c
 LEFT JOIN messages m ON m.akun = c.akun AND m.chat_jid = c.jid AND m.id = (
@@ -2362,15 +2709,16 @@ LIMIT 5000`, akun)
 	chats := []webChat{}
 	for rows.Next() {
 		var c webChat
-		var grup int
+		var grup, namaTersimpan int
 		var mid, mpengirim, mnama, mtipe, mteks, mstatus sql.NullString
 		var mdari, mdihapus sql.NullInt64
 		var mwaktu sql.NullInt64
-		if err := rows.Scan(&c.JID, &c.Nama, &grup, &c.Terakhir, &c.BelumDibaca,
+		if err := rows.Scan(&c.JID, &c.Nama, &grup, &c.Terakhir, &c.BelumDibaca, &namaTersimpan,
 			&mid, &mpengirim, &mnama, &mdari, &mwaktu, &mtipe, &mteks, &mstatus, &mdihapus); err != nil {
 			continue
 		}
 		c.Grup = grup == 1
+		c.KontakTersimpan = namaTersimpan == 1
 		if c.Nama == "" {
 			c.Nama = namaCadangan(c.JID)
 		}
@@ -2969,7 +3317,7 @@ func (srv *webServer) tanganiKirimMedia(w http.ResponseWriter, r *http.Request) 
 }
 
 func (srv *webServer) dirCache(nama string) string {
-	dir := filepath.Join(filepath.Dir(srv.cfg.dbPath), nama)
+	dir := filepath.Join(filepath.Dir(srv.cfg.dbPath), "cache", nama)
 	os.MkdirAll(dir, 0o755)
 	return dir
 }

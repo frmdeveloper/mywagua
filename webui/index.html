@@ -40,7 +40,7 @@ button{font:inherit;color:inherit}
 .side{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;background:var(--side)}
 :root[data-v="chat"] .side{display:none}
 .sh{display:flex;align-items:center;height:64px;padding:0 6px 0 20px}
-.sh h1{flex:1;margin:0;font-size:calc(var(--skala-teks,1) * 28px);font-weight:700}
+.judulwrap{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center}.totalkontak{font-size:calc(var(--skala-teks,1) * 12px);color:var(--meta,#667781);font-weight:400;line-height:1.2;display:none}.sh h1{margin:0;font-size:calc(var(--skala-teks,1) * 28px);font-weight:700}
 .sq{display:flex;align-items:center;gap:14px;margin:4px 14px 8px;height:50px;padding:0 20px;border:0;border-radius:26px;background:var(--sq);color:var(--meta);font-size:calc(var(--skala-teks,1) * 16px);cursor:pointer;text-align:left}
 .sq svg,.ar svg{width:24px;height:24px;fill:currentColor}
 .ar{display:flex;align-items:center;gap:22px;padding:12px 28px;color:var(--on2);font-size:calc(var(--skala-teks,1) * 16px)}
@@ -613,7 +613,7 @@ button.q:active{transform:scale(.985)}
   </nav>
 
   <aside class="side">
-    <div class="sh"><button class="ib kembali" id="kembaliKontak" aria-label="Kembali"><svg><use href="#i-back"/></svg></button><h1 id="judulSide">Chat</h1>
+    <div class="sh"><button class="ib kembali" id="kembaliKontak" aria-label="Kembali"><svg><use href="#i-back"/></svg></button><div class="judulwrap"><h1 id="judulSide">Chat</h1><span class="totalkontak" id="totalKontak"></span></div>
       <button class="ib kamera" data-na aria-label="Kamera"><svg><use href="#i-cam"/></svg></button>
       <button class="ib" id="menuBtn" aria-label="Menu lainnya"><svg><use href="#i-more"/></svg></button></div>
     <div class="sq"><svg><use href="#i-search"/></svg><input id="cari" type="search" placeholder="Cari..." aria-label="Cari chat"></div>
@@ -707,7 +707,7 @@ button.q:active{transform:scale(.985)}
   var tt;
   function toast(msg){toastEl.textContent=msg;toastEl.classList.add('show');clearTimeout(tt);tt=setTimeout(function(){toastEl.classList.remove('show')},2600)}
 
-  var akunAktif='',daftarAkun=[],chats=[],peta={},cur=null,pesan=[],idPesan={},hadir={},mengetik={},ws=null,jeda=1000,sudahMasuk=false,cari='',tabAktif='chat',modeKontak=false,tabSebelumKontak='chat',adaStatus={},statusGrup=[],balasKe=null,berkasPilih=null,berkasPTT=false,rekaman=null;
+  var akunAktif='',daftarAkun=[],chats=[],peta={},cur=null,pesan=[],idPesan={},hadir={},mengetik={},ws=null,jeda=1000,sudahMasuk=false,cari='',tabAktif='chat',modeKontak=false,batasKontak=500,tabSebelumKontak='chat',adaStatus={},statusGrup=[],balasKe=null,berkasPilih=null,berkasPTT=false,rekaman=null;
   var bahasa='id';
   try{bahasa=localStorage.getItem('mywagua-bahasa')||'id'}catch(e){}
   if(['id','en','jv'].indexOf(bahasa)<0)bahasa='id';
@@ -722,7 +722,7 @@ button.q:active{transform:scale(.985)}
     '📄 Dokumen':['📄 Document','📄 Dokumen'],'🎤 Pesan suara (berkas)':['🎤 Voice message (file)','🎤 Pesen swara (berkas)'],'Emoji':['Emoji','Emoji'],'Pesan':['Message','Pesen'],
     'Tulis pesan':['Type a message','Tulis pesen'],'Lampirkan':['Attach','Lampirake'],'Kirim atau rekam pesan suara':['Send or record a voice message','Kirim utawa rekam pesen swara'],
     'Masuk dengan token mywagua.':['Sign in with your mywagua token.','Mlebu nganggo token mywagua.'],'Token':['Token','Token'],'Masuk':['Sign in','Mlebu'],'Tab':['Tabs','Tab'],
-    'Chat':['Chats','Chat'],'Kontak':['Contacts','Kontak'],'Cari kontak':['Search contacts','Golek kontak'],'Cari akun':['Search accounts','Golek akun'],'Cari status':['Search status','Golek status'],
+    'Chat':['Chats','Chat'],'Kontak':['Contacts','Kontak'],'Cari kontak':['Search contacts','Golek kontak'],'Kontak HP belum tersinkron, menampilkan kontak bernama':['Phone contacts not synced yet, showing named contacts','Kontak HP durung kesinkron, nampilke kontak sing ana jenenge'],'Cari akun':['Search accounts','Golek akun'],'Cari status':['Search status','Golek status'],
     'Pengaturan':['Settings','Pangaturan'],'Bahasa':['Language','Basa'],'Bahasa diganti':['Language changed','Basane wis diganti'],
     'Privasi':['Privacy','Privasi'],'Akun diblokir, pesan sementara':['Blocked accounts, disappearing messages','Akun diblokir, pesen sementara'],
     'Riwayat obrolan, cadangan':['Chat history, backup','Riwayat obrolan, cadangan'],'Tampilan':['Appearance','Tampilan'],
@@ -796,7 +796,7 @@ button.q:active{transform:scale(.985)}
     'Balas pesan':['Reply to message','Mbales pesen'],'Ke pesan asli':['Go to original message','Menyang pesen asli'],
     'Pesan asli tidak ditemukan':['Original message not found','Pesen asli ora ketemu'],
     'Pesan ini telah dihapus':['This message was deleted','Pesen iki wis dibusak'],'Pesan dihapus':['Message deleted','Pesen dibusak'],
-    'Pesan sistem':['System message','Pesen sistem'],'Pesan tidak didukung di web':['Message not supported on web','Pesen ora didhukung ing web'],
+    'Pesan sistem':['System message','Pesen sistem'],'Pesan tidak didukung di web':['Message not supported on web','Pesen ora didhukung ing web'],'💸 Pembayaran':['💸 Payment','💸 Pembayaran'],'🎵 Musik':['🎵 Music','🎵 Musik'],
     'Menunggu pesan…':['Waiting for message…','Ngenteni pesen…'],'Reaksi':['Reaction','Reaksi'],'Stiker':['Sticker','Stiker'],'Stiker bersuara':['Audio sticker','Stiker swara'],
     'Paket stiker':['Sticker pack','Paket stiker'],'📷 Foto':['📷 Photo','📷 Foto'],'🎥 Video':['🎥 Video','🎥 Video'],'🎤 Pesan suara':['🎤 Voice message','🎤 Pesen swara'],
     '📍 Lokasi':['📍 Location','📍 Lokasi'],'👤 Kontak':['👤 Contact','👤 Kontak'],'📊 Polling':['📊 Poll','📊 Polling'],'📊 Memilih di polling':['📊 Voted in poll','📊 Milih ing polling'],
@@ -851,7 +851,9 @@ button.q:active{transform:scale(.985)}
     [/^Gagal bersihkan cache: (.+)$/,'Failed to clear cache: $1','Gagal ngresiki cache: $1'],
     [/^Gagal ganti foto profil: (.+)$/,'Failed to change profile photo: $1','Gagal ganti foto profil: $1'],
     [/^Gagal menandai status: (.+)$/,'Failed to mark status: $1','Gagal nandhani status: $1'],
-    [/^(.+) · (\d+) berkas$/,'$1 · $2 files','$1 · $2 berkas']
+    [/^(.+) · (\d+) berkas$/,'$1 · $2 files','$1 · $2 berkas'],
+    [/^(\d+) dari (\d+) kontak$/,'$1 of $2 contacts','$1 saka $2 kontak'],
+    [/^(\d+) kontak$/,'$1 contacts','$1 kontak']
   ];
   function terjemahTeks(asli){
     if(bahasa==='id'||!asli)return asli;
@@ -1008,7 +1010,7 @@ button.q:active{transform:scale(.985)}
     return '<svg class="tk'+(s==='dibaca'?' read':'')+'" viewBox="0 0 17 11">'+a+b+'</svg>';
   }
   function labelTipe(p){
-    var m={image:'📷 Foto',video:'🎥 Video',audio:'🎤 Pesan suara',sticker:'Stiker',sticker_audio:'Stiker bersuara',document:'📄 '+(p.media_nama||'Dokumen'),placeholder:'Menunggu pesan…',reaction:'Reaksi',system:'Pesan sistem',status_mention:'Status',location:'📍 Lokasi',contact:'👤 Kontak',poll:'📊 Polling',poll_vote:'📊 Memilih di polling',event:'📅 Acara',group_invite:'👥 Undangan grup',order:'🛒 Pesanan',album:'🖼️ Album',sticker_pack:'Paket stiker',terenkripsi:'🔒 Pesan terenkripsi',sembunyi:'',lainnya:'Pesan tidak didukung di web'};
+    var m={image:'📷 Foto',video:'🎥 Video',audio:'🎤 Pesan suara',sticker:'Stiker',sticker_audio:'Stiker bersuara',document:'📄 '+(p.media_nama||'Dokumen'),placeholder:'Menunggu pesan…',reaction:'Reaksi',system:'Pesan sistem',status_mention:'Status',location:'📍 Lokasi',contact:'👤 Kontak',poll:'📊 Polling',poll_vote:'📊 Memilih di polling',event:'📅 Acara',group_invite:'👥 Undangan grup',order:'🛒 Pesanan',payment:'💸 Pembayaran',music:'🎵 Musik',album:'🖼️ Album',sticker_pack:'Paket stiker',terenkripsi:'🔒 Pesan terenkripsi',sembunyi:'',lainnya:'Pesan tidak didukung di web'};
     return m[p.tipe]||'Pesan';
   }
   function teksTampil(p){
@@ -1368,7 +1370,7 @@ button.q:active{transform:scale(.985)}
     var med=p.tipe==='status_mention'?null:mediaEl(p);
     if(med)b.append(med);
     var teks=teksAwal;
-    var tipeKartu={location:1,contact:1,poll:1,event:1,group_invite:1,order:1,album:1,sticker_pack:1};
+    var tipeKartu={location:1,contact:1,poll:1,event:1,group_invite:1,order:1,payment:1,music:1,album:1,sticker_pack:1};
     var kartuTampil=false;
     if(tipeKartu[p.tipe]&&teks){
       var kartu=el(p.tipe==='location'?'a':'div','kartuinfo');
@@ -1561,11 +1563,27 @@ button.q:active{transform:scale(.985)}
     });
     return nodes;
   }
+  function namaLayakKontak(c){
+    var n=(c.nama||'').trim();
+    if(!/[A-Za-z]/.test(n))return false;
+    if(/^[+0-9][0-9\s\-]*$/.test(n))return false;
+    return true;
+  }
   function renderKontak(){
     var nodes=[];
-    var kontak=chats.filter(function(c){
-      return !c.grup&&c.jid.indexOf('@s.whatsapp.net')>-1&&c.jid!==akunAktif&&cocokCari(namaChat(c)+' '+nomor(c.jid));
-    }).sort(function(a,b){return namaChat(a).localeCompare(namaChat(b))}).slice(0,500);
+    var dm=chats.filter(function(c){return !c.grup&&c.jid.indexOf('@s.whatsapp.net')>-1&&c.jid!==akunAktif});
+    var adaTersimpan=dm.some(function(c){return c.kontak_tersimpan&&namaLayakKontak(c)});
+    var basis=dm.filter(function(c){return adaTersimpan?(c.kontak_tersimpan&&namaLayakKontak(c)):namaLayakKontak(c)});
+    var tk=$('#totalKontak');
+    var semuaKontak=basis.filter(function(c){
+      return cocokCari(namaChat(c)+' '+nomor(c.jid));
+    }).sort(function(a,b){return namaChat(a).replace(/^[^A-Za-z0-9]+/,'').localeCompare(namaChat(b).replace(/^[^A-Za-z0-9]+/,''))});
+    if(tk){tk.style.display='block';tk.textContent=cari?(semuaKontak.length+' dari '+basis.length+' kontak'):(basis.length+' kontak')}
+    if(!adaTersimpan&&basis.length){
+      var catatan=ambilBaris('catatan:kontak',function(){return el('div','ar')});
+      catatan.textContent='Kontak HP belum tersinkron, menampilkan kontak bernama';nodes.push(catatan);
+    }
+    var kontak=semuaKontak.slice(0,cari?5000:batasKontak);
     kontak.forEach(function(c){
       var btn=ambilBaris('kontak:'+c.jid,kerangkaBaris),r=btn._r;
       btn.className='ci'+(cur&&c.jid===cur.jid?' on':'');
@@ -1582,6 +1600,12 @@ button.q:active{transform:scale(.985)}
     if(!kontak.length){
       var kosong=ambilBaris('kosong:kontak',function(){return el('div','ar')});
       kosong.textContent=akunAktif?'Tidak ada kontak':'Belum ada akun ter-pairing';nodes.push(kosong);
+    }
+    if(!cari&&semuaKontak.length>kontak.length){
+      var lagi=ambilBaris('lagi:kontak',function(){return el('button','ar')});
+      lagi.textContent='Tampilkan lebih ('+(semuaKontak.length-kontak.length)+' kontak lagi)';
+      lagi.onclick=function(){batasKontak+=500;renderList()};
+      nodes.push(lagi);
     }
     return nodes;
   }
@@ -1626,6 +1650,7 @@ button.q:active{transform:scale(.985)}
     var cariEl=$('#cari');if(cariEl){cariEl.value='';cariEl.placeholder=tab==='akun'?'Cari akun':(tab==='status'?'Cari status':'Cari...')}
     document.querySelectorAll('[data-tab]').forEach(function(b){b.classList.toggle('on',b.dataset.tab===tab)});
     $('#judulSide').textContent=tab==='grup'?'Grup':(tab==='akun'?'Akun':(tab==='status'?'Pembaruan':'Chat'));
+    var tk2=$('#totalKontak');if(tk2)tk2.style.display='none';
     $('#arsip').style.display=tab==='chat'?'':'none';
     document.querySelector('.side').classList.remove('kontak');
     document.querySelectorAll('.fabkontak').forEach(function(b){b.style.display=tab==='akun'?'none':''});
