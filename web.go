@@ -1090,6 +1090,18 @@ func webFieldMentah(m proto.Message, nomor protoreflect.FieldNumber) []byte {
 	return nil
 }
 
+func webBungkusField(m *waE2E.Message, nomor protoreflect.FieldNumber) *waE2E.Message {
+	mentah := webFieldMentah(m, nomor)
+	if len(mentah) == 0 {
+		return nil
+	}
+	fp := &waE2E.FutureProofMessage{}
+	if err := proto.Unmarshal(mentah, fp); err != nil {
+		return nil
+	}
+	return fp.GetMessage()
+}
+
 func webBungkusAudioStiker(m *waE2E.Message) *waE2E.Message {
 	mentah := webFieldMentah(m, 134)
 	if len(mentah) == 0 {
@@ -1210,6 +1222,10 @@ func webBukaBungkus(m *waE2E.Message) *waE2E.Message {
 			m = dalam
 			continue
 		}
+		if dalam := webBungkusField(m, 117); dalam != nil {
+			m = dalam
+			continue
+		}
 		switch {
 		case m.GetDeviceSentMessage() != nil:
 			m = m.GetDeviceSentMessage().GetMessage()
@@ -1263,8 +1279,6 @@ func webBukaBungkus(m *waE2E.Message) *waE2E.Message {
 			m = m.GetBotTaskMessage().GetMessage()
 		case m.GetNewsletterAdminProfileMessage() != nil:
 			m = m.GetNewsletterAdminProfileMessage().GetMessage()
-		case m.GetNewsletterAdminProfileMessageV2() != nil:
-			m = m.GetNewsletterAdminProfileMessageV2().GetMessage()
 		case m.GetNewsletterAdminProfileStatusMessage() != nil:
 			m = m.GetNewsletterAdminProfileStatusMessage().GetMessage()
 		default:
@@ -3317,7 +3331,7 @@ func (srv *webServer) tanganiKirimMedia(w http.ResponseWriter, r *http.Request) 
 }
 
 func (srv *webServer) dirCache(nama string) string {
-	dir := filepath.Join(filepath.Dir(srv.cfg.dbPath), "cache", nama)
+	dir := filepath.Join(filepath.Dir(srv.cfg.dbPath), nama)
 	os.MkdirAll(dir, 0o755)
 	return dir
 }
