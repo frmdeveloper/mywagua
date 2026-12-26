@@ -74,6 +74,19 @@ func (fs *FrameSocket) SetOnDisconnect(handler func(ctx context.Context, remote 
 	fs.OnDisconnect = handler
 }
 
+// setOnDisconnectIfOpen installs handler only while the socket is open, under
+// the same lock Close uses. It reports false when the socket already closed,
+// because Close would never call a handler installed after it ran.
+func (fs *FrameSocket) setOnDisconnectIfOpen(handler func(ctx context.Context, remote bool)) bool {
+	fs.lock.Lock()
+	defer fs.lock.Unlock()
+	if fs.conn.Load() == nil {
+		return false
+	}
+	fs.OnDisconnect = handler
+	return true
+}
+
 func (fs *FrameSocket) Close(code websocket.StatusCode) {
 	fs.CloseWithReason(code, "")
 }

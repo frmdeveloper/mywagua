@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/polymorfa/hypermeow/binary"
+	"github.com/polymorfa/hypermeow/binary/token"
 	"github.com/polymorfa/hypermeow/types"
 )
 
@@ -35,6 +36,23 @@ func TestMarshalUnmarshalRoundTrip(t *testing.T) {
 	}
 	if !reflect.DeepEqual(*got, want) {
 		t.Fatalf("round trip mismatch: got %#v, want %#v", *got, want)
+	}
+}
+
+func TestUnmarshalPackedColon(t *testing.T) {
+	// A node with a single attribute and Nibble8 value "12:34".
+	data := []byte{
+		token.List8, 3,
+		token.Binary8, 1, 'a',
+		token.Binary8, 4, 't', 'i', 'm', 'e',
+		token.Nibble8, 0x83, 0x12, 0xc3, 0x4f,
+	}
+	node, err := binary.Unmarshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := node.Attrs["time"]; got != "12:34" {
+		t.Fatalf("time = %q, want 12:34", got)
 	}
 }
 

@@ -23,6 +23,7 @@ import (
 
 	waBinary "github.com/polymorfa/hypermeow/binary"
 	"github.com/polymorfa/hypermeow/types"
+	"github.com/polymorfa/hypermeow/types/events"
 	"github.com/polymorfa/hypermeow/util/hkdfutil"
 	"github.com/polymorfa/hypermeow/util/keys"
 )
@@ -173,6 +174,10 @@ func (cli *Client) handleCodePairNotification(ctx context.Context, parentNode *w
 	linkCodePairingRef, _ := node.GetChildByTag("link_code_pairing_ref").Content.([]byte)
 	if string(linkCodePairingRef) != linkCache.pairingRef {
 		return fmt.Errorf("pairing ref mismatch in code pair notification")
+	}
+	if ag := node.AttrGetter(); ag.OptionalString("stage") == "refresh_code" {
+		cli.dispatchEvent(&events.PairCodeRefresh{ForceManualRefresh: ag.OptionalBool("force_manual_refresh")})
+		return nil
 	}
 	wrappedPrimaryEphemeralPub, ok := node.GetChildByTag("link_code_pairing_wrapped_primary_ephemeral_pub").Content.([]byte)
 	if !ok {

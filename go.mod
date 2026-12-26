@@ -7,7 +7,7 @@ require (
 	github.com/dop251/goja v0.0.0-20261103214539-f5d1d0025744
 	github.com/jackc/pgx/v5 v5.12.0
 	github.com/mattn/go-sqlite3 v1.14.53
-	github.com/polymorfa/hypermeow v0.0.0-20261215123730-a8ab5e0de618
+	github.com/polymorfa/hypermeow v0.0.0-20261223145725-863e94da2dd7
 	github.com/purpshell/meowcaller v0.0.0-20260906234207-c48c3e2a243c
 	google.golang.org/protobuf v1.36.12
 )

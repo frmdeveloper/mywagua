@@ -28,6 +28,8 @@ import (
 )
 
 type L struct {
+    ID string
+    Participants []string
     Edit string
     Caption string
     Mentions []string
@@ -1017,7 +1019,16 @@ func (c *Conn) RelayMessage(jid string, message *waProto.Message, a L) (*events.
     if a.Edit != "" {
         message = c.C.BuildEdit(Jid, a.Edit, message)
     }
-    send, err := c.C.SendMessage(context.Background(), Jid, message, whatsmeow.SendRequestExtra{ID:c.GenerateMessageID()})
+    extra := whatsmeow.SendRequestExtra{ID:c.GenerateMessageID()}
+    if a.ID != "" {
+        extra.ID = types.MessageID(a.ID)
+    }
+    for _, p := range a.Participants {
+        P, err := types.ParseJID(p)
+        if err != nil { return nil, err }
+        extra.Participants = append(extra.Participants, P)
+    }
+    send, err := c.C.SendMessage(context.Background(), Jid, message, extra)
     if err == nil {
         webCatatKirim(c.C, Jid, send.ID, send.Timestamp, message)
     }

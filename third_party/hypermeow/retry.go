@@ -267,6 +267,10 @@ func (cli *Client) handleRetryReceipt(ctx context.Context, receipt *events.Recei
 	if !ag.OK() {
 		return ag.Error()
 	}
+	if cli.isExclusiveMessage(receipt.Chat, messageID) {
+		cli.Log.Debugf("Ignoring retry receipt for exclusive message %s in %s from %s", messageID, receipt.Chat, receipt.Sender)
+		return nil
+	}
 	if cli.isRemoteSignal() {
 		// The remote store keeps the sent message; this client never had
 		// its plaintext.
@@ -628,4 +632,34 @@ func (cli *Client) sendRetryReceipt(ctx context.Context, node *waBinary.Node, in
 	if err != nil {
 		cli.Log.Errorf("Failed to send retry receipt for %s: %v", id, err)
 	}
+}
+
+const exclusiveMessageRegistryTTL = time.Hour
+
+func (cli *Client) markExclusiveMessage(to types.JID, id types.MessageID) {
+	cli.exclusiveMessagesLock.Lock()
+	defer cli.exclusiveMessagesLock.Unlock()
+	registry := ensureMap(&cli.exclusiveMessages)
+	now := time.Now()
+	for key, markedAt := range registry {
+		if now.Sub(markedAt) > exclusiveMessageRegistryTTL {
+			delete(registry, key)
+		}
+	}
+	registry[recentMessageKey{to, id}] = now
+}
+
+func (cli *Client) isExclusiveMessage(to types.JID, id types.MessageID) bool {
+	cli.exclusiveMessagesLock.Lock()
+	defer cli.exclusiveMessagesLock.Unlock()
+	key := recentMessageKey{to, id}
+	markedAt, ok := cli.exclusiveMessages[key]
+	if !ok {
+		return false
+	}
+	if time.Since(markedAt) > exclusiveMessageRegistryTTL {
+		delete(cli.exclusiveMessages, key)
+		return false
+	}
+	return true
 }

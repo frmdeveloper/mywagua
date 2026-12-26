@@ -175,6 +175,8 @@ type SendRequestExtra struct {
 	AdditionalNodes *[]waBinary.Node
 
 	CheckPermissions bool
+
+	Participants []types.JID
 }
 
 // SendMessage sends the given message.
@@ -232,8 +234,26 @@ func (cli *Client) SendMessage(ctx context.Context, to types.JID, message *waE2E
 		// message, or a retry after refusal would fail validGuardedText.
 		message = proto.Clone(message).(*waE2E.Message)
 	}
+	if len(req.Participants) > 0 {
+		if to.Server != types.GroupServer {
+			err = fmt.Errorf("SendMessage: participants option is only supported for group chats, not %s", to.Server)
+			return
+		}
+		if req.Peer || !req.InlineBotJID.IsEmpty() || req.MediaHandle != "" || req.GuardedSend != nil {
+			err = errors.New("SendMessage: participants option cannot be combined with Peer, InlineBotJID, MediaHandle or GuardedSend")
+			return
+		}
+		if len(req.Participants) > maxExclusiveParticipants {
+			err = fmt.Errorf("SendMessage: at most %d participants, got %d", maxExclusiveParticipants, len(req.Participants))
+			return
+		}
+	}
 	if to.Device > 0 && !req.Peer {
 		err = ErrRecipientADJID
+		return
+	}
+	if unwrapBusinessMessage(events.UnwrapMessage(message)).GetButtonsMessage() != nil {
+		err = ErrButtonsMessageUnsupported
 		return
 	}
 	ownID := cli.getOwnID()
@@ -389,6 +409,12 @@ func (cli *Client) SendMessage(ctx context.Context, to types.JID, message *waE2E
 		to = toLID
 		ownID = cli.getOwnLID()
 	}
+	if len(req.Participants) > 0 {
+		extraParams.participants, err = cli.normalizeExclusiveParticipants(ctx, to, groupParticipants, req.Participants)
+		if err != nil {
+			return
+		}
+	}
 	if req.Meta != nil {
 		extraParams.metaNode = &waBinary.Node{
 			Tag:   "meta",
@@ -419,7 +445,7 @@ func (cli *Client) SendMessage(ctx context.Context, to types.JID, message *waE2E
 	defer cli.messageSendLock.Unlock()
 
 	// Peer message retries aren't implemented yet. Guarded sends are never cached for retry.
-	if !req.Peer && req.GuardedSend == nil {
+	if !req.Peer && req.GuardedSend == nil && len(req.Participants) == 0 {
 		err = cli.addRecentMessage(ctx, to, req.ID, message, nil)
 		if err != nil {
 			return
@@ -444,6 +470,9 @@ func (cli *Client) SendMessage(ctx context.Context, to types.JID, message *waE2E
 	if req.GuardedSend != nil && ((to.Server != types.DefaultUserServer && to.Server != types.HiddenUserServer) || to.IsBot() || to.Device > 0) {
 		err = fmt.Errorf("%w: resolved recipient %s", ErrGuardedSendUnsupported, to.Server)
 		return
+	}
+	if len(req.Participants) > 0 {
+		cli.markExclusiveMessage(to, req.ID)
 	}
 	respChan := cli.waitResponse(req.ID)
 	var phash string
@@ -801,6 +830,7 @@ type nodeExtraParams struct {
 	additionalNodes *[]waBinary.Node
 	addressingMode  types.AddressingMode
 	peerRecipientPN types.JID
+	participants    []types.JID
 }
 
 func (cli *Client) sendGroup(
@@ -816,6 +846,9 @@ func (cli *Client) sendGroup(
 	if cli.isShadow() {
 		// A shadow would otherwise mint a sender key into the seeded snapshot.
 		return "", nil, ErrShadowGroupUnsupported
+	}
+	if len(extraParams.participants) > 0 {
+		return cli.relayMessage(ctx, to, participants, id, message, timings, extraParams)
 	}
 	start := time.Now()
 	plaintext, _, err := marshalMessage(to, message)
@@ -1083,6 +1116,8 @@ func getButtonTypeFromMessage(msg *waE2E.Message) string {
 	case msg.TemplateMessage != nil && msg.TemplateMessage.GetHydratedTemplate() != nil:
 		return "template"
 	case msg.ButtonsMessage != nil:
+		// SendMessage refuses a new buttonsMessage. This only serves retry
+		// receipts for one sent before that.
 		return "buttons"
 	case msg.ListMessage != nil:
 		return "list"
@@ -1095,36 +1130,30 @@ func getButtonTypeFromMessage(msg *waE2E.Message) string {
 	}
 }
 
-func buildNativeFlowBizNode(msg *waE2E.Message, nowUnix int64) waBinary.Node {
-	msg = events.UnwrapMessage(msg)
-	name := "mixed"
-	for msg != nil {
+// unwrapBusinessMessage follows the view-once and ephemeral wrappers that
+// getButtonTypeFromMessage also follows.
+func unwrapBusinessMessage(msg *waE2E.Message) *waE2E.Message {
+	for {
 		switch {
-		case msg.ViewOnceMessage != nil:
-			msg = msg.ViewOnceMessage.Message
-		case msg.ViewOnceMessageV2 != nil:
-			msg = msg.ViewOnceMessageV2.Message
-		case msg.ViewOnceMessageV2Extension != nil:
-			msg = msg.ViewOnceMessageV2Extension.Message
-		case msg.EphemeralMessage != nil:
-			msg = msg.EphemeralMessage.Message
+		case msg.GetViewOnceMessage() != nil:
+			msg = msg.GetViewOnceMessage().GetMessage()
+		case msg.GetViewOnceMessageV2() != nil:
+			msg = msg.GetViewOnceMessageV2().GetMessage()
+		case msg.GetViewOnceMessageV2Extension() != nil:
+			msg = msg.GetViewOnceMessageV2Extension().GetMessage()
+		case msg.GetEphemeralMessage() != nil:
+			msg = msg.GetEphemeralMessage().GetMessage()
 		default:
-			goto unwrapped
+			return msg
 		}
 	}
-unwrapped:
-	if interactive := msg.GetInteractiveMessage(); interactive != nil {
-		if buttons := interactive.GetNativeFlowMessage().GetButtons(); len(buttons) > 0 && buttons[0].GetName() != "" {
-			candidate := buttons[0].GetName()
-			name = candidate
-			for _, button := range buttons[1:] {
-				if button.GetName() != candidate {
-					name = "mixed"
-					break
-				}
-			}
-		}
-	}
+}
+
+// buildNativeFlowBizNode always names the flow "mixed". WhatsApp Web accepts
+// "mixed" for any button set and still validates each flow from the buttons
+// (WAWebE2EProtoUtils.isValidNativeFlowName). A button name is not always its
+// flow name (review_and_pay is order_details), so copying it could fail that check.
+func buildNativeFlowBizNode(nowUnix int64) waBinary.Node {
 	return waBinary.Node{
 		Tag: "biz",
 		Attrs: waBinary.Attrs{
@@ -1133,7 +1162,7 @@ unwrapped:
 			"privacy_mode_ts": strconv.FormatInt(nowUnix, 10),
 		},
 		Content: []waBinary.Node{
-			{Tag: "interactive", Attrs: waBinary.Attrs{"type": "native_flow", "v": "1"}, Content: []waBinary.Node{{Tag: "native_flow", Attrs: waBinary.Attrs{"name": name, "v": "9"}}}},
+			{Tag: "interactive", Attrs: waBinary.Attrs{"type": "native_flow", "v": "1"}, Content: []waBinary.Node{{Tag: "native_flow", Attrs: waBinary.Attrs{"name": "mixed", "v": "9"}}}},
 			{Tag: "quality_control", Attrs: waBinary.Attrs{"source_type": "third_party"}},
 		},
 	}
@@ -1304,7 +1333,7 @@ func (cli *Client) getMessageContent(
 			// and WhatsApp Web never sends one from a Linked Device.
 			content = append(content, waBinary.Node{Tag: "biz"})
 		} else if buttonType == "native_flow" {
-			content = append(content, buildNativeFlowBizNode(message, time.Now().Unix()))
+			content = append(content, buildNativeFlowBizNode(time.Now().Unix()))
 		} else {
 			content = append(content, waBinary.Node{
 				Tag: "biz",

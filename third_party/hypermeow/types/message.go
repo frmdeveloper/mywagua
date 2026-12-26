@@ -82,6 +82,12 @@ type MsgBotInfo struct {
 	ClientThreadID string
 }
 
+type ScheduledMessageMeta struct {
+	ScheduledTimestamp time.Time
+	RevealKeyID        string
+	RevealKey          []byte
+}
+
 // MsgMetaInfo targets <meta>
 type MsgMetaInfo struct {
 	// Bot things
@@ -95,6 +101,8 @@ type MsgMetaInfo struct {
 
 	ThreadMessageID        MessageID
 	ThreadMessageSenderJID JID
+
+	ScheduledMessage *ScheduledMessageMeta
 }
 
 // StatusKind identifies a status publication, not a reply or mention notification.
